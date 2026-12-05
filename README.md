@@ -201,5 +201,5 @@ THIRD_PARTY_LICENSES/  licenses of the repositories whose tests are included in 
 
 ## Licenses
 
-Task packages include tests from click (BSD-3-Clause) and marshmallow (MIT); their licenses are in
+The factory's own code is released under the MIT License ([`LICENSE`](LICENSE)). Task packages include tests from click (BSD-3-Clause) and marshmallow (MIT); their licenses are in
 [`THIRD_PARTY_LICENSES/`](THIRD_PARTY_LICENSES/).
