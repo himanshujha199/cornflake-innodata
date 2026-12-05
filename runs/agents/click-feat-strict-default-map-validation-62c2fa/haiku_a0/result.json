@@ -1,0 +1,15 @@
+{
+  "task": "click-feat-strict-default-map-validation-62c2fa",
+  "model": "haiku",
+  "attempt": 0,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.033,
+  "turns": 32,
+  "duration_s": 184.5,
+  "patch_bytes": 16798,
+  "status": "ok",
+  "error": "",
+  "task_hash": "bf4ddfc09e53f940"
+}

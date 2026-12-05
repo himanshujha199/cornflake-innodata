@@ -1,0 +1,30 @@
+{
+  "reward": 1.0,
+  "f2p": {
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_constructor_validation": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_custom_type_field": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_by_type_attribute_and_key": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_many": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_unresolvable_raises_value_error": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_with_type_resolver": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_load_keeps_declared_discriminator_and_registry_name": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_load_strips_undeclared_discriminator": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_many_load": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_many_per_index_errors": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_many_requires_collection": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_missing_discriminator": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_non_mapping_input": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_none_handling": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_partial_is_forwarded": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_schema_instance_options_respected": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_sub_schema_errors_propagate_with_valid_data": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_unknown_discriminator_lists_choices": "passed",
+    "tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_unknown_is_forwarded": "passed",
+    "tests/test_tf_strength_at_polymorphic_nested_field_selec_ec2721.py::test_dump_overrides_sub_schema_discriminator_value": "passed",
+    "tests/test_tf_strength_at_polymorphic_nested_field_selec_ec2721.py::test_load_keeps_discriminator_declared_via_data_key": "passed",
+    "tests/test_tf_strength_at_polymorphic_nested_field_selec_ec2721.py::test_many_load_forwards_partial": "passed",
+    "tests/test_tf_strength_at_polymorphic_nested_field_selec_ec2721.py::test_polymorphic_in_all": "passed"
+  },
+  "p2p_failed": {},
+  "pytest_tail": "........................................................................ [  5%]\n........................................................................ [ 11%]\n........................................................................ [ 17%]\n........................................................................ [ 23%]\n........................................................................ [ 29%]\n........................................................................ [ 35%]\n........................................................................ [ 41%]\n........................................................................ [ 47%]\n........................................................................ [ 53%]\n........................................................................ [ 59%]\n........................................................................ [ 65%]\n........................................................................ [ 71%]\n........................................................................ [ 77%]\n........................................................................ [ 82%]\n........................................................................ [ 88%]\n........................................................................ [ 94%]\n...............................................................          [100%]\n1215 passed in 1.12s\n"
+}

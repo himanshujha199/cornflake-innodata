@@ -1,0 +1,174 @@
+diff --git a/src/click/core.py b/src/click/core.py
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -280,6 +280,13 @@
+         value is not set, it defaults to the value from the parent
+         context. ``Command.show_default`` overrides this default for the
+         specific command.
++    :param strict_default_map: Raise a :exc:`UsageError` for keys in
++        :attr:`default_map` that match neither a parameter nor a
++        subcommand. Defaults to the value from the parent context, or
++        ``False``.
++
++    .. versionchanged:: 8.6
++        Added the ``strict_default_map`` parameter.
+ 
+     .. versionchanged:: 8.2
+         The ``protected_args`` attribute is deprecated and will be removed in
+@@ -336,6 +343,7 @@
+     auto_envvar_prefix: str | None
+     color: bool | None
+     show_default: bool | None
++    strict_default_map: bool
+     _close_callbacks: list[t.Callable[[], t.Any]]
+     _depth: int
+     _parameter_source: dict[str, ParameterSource]
+@@ -360,6 +368,7 @@
+         token_normalize_func: t.Callable[[str], str] | None = None,
+         color: bool | None = None,
+         show_default: bool | None = None,
++        strict_default_map: bool | None = None,
+     ) -> None:
+         #: the parent context or `None` if none exists.
+         self.parent = parent
+@@ -506,6 +515,15 @@
+ 
+         #: Show option default values when formatting help text.
+         self.show_default = show_default
++
++        if strict_default_map is None:
++            strict_default_map = (
++                parent.strict_default_map if parent is not None else False
++            )
++
++        #: Report keys of :attr:`default_map` that match neither a parameter
++        #: nor a subcommand as usage errors.
++        self.strict_default_map = bool(strict_default_map)
+ 
+         self._close_callbacks = []
+         self._depth = 0
+@@ -1384,6 +1402,8 @@
+             if value is UNSET:
+                 ctx.params[name] = None
+ 
++        self._check_default_map(ctx)
++
+         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:
+             ctx.fail(
+                 ngettext(
+@@ -1396,6 +1416,55 @@
+         ctx.args = args
+         ctx._opt_prefixes.update(parser._opt_prefixes)
+         return args
++
++    def _default_map_keys(self, ctx: Context) -> list[str]:
++        """Return the keys accepted in :attr:`Context.default_map` for this
++        command in strict mode.
++
++        :meta private:
++        """
++        return [
++            param.name
++            for param in self.get_params(ctx)
++            if param.name and param.name != _HELP_OPTION_STORAGE_NAME
++        ]
++
++    def _check_default_map(self, ctx: Context) -> None:
++        """Raise a :exc:`UsageError` for unknown keys of the context's
++        default map if :attr:`Context.strict_default_map` is enabled.
++
++        :meta private:
++        """
++        default_map = ctx.default_map
++
++        if (
++            not ctx.strict_default_map
++            or ctx.resilient_parsing
++            or not isinstance(default_map, abc.Mapping)
++        ):
++            return
++
++        known = self._default_map_keys(ctx)
++
++        for key, value in default_map.items():
++            if value is UNSET or key in known:
++                continue
++
++            message = _("Unknown key {key!r} in default map for {command!r}.").format(
++                key=key, command=ctx.command_path
++            )
++
++            from difflib import get_close_matches
++
++            matches = get_close_matches(str(key), known, n=1)
++
++            if matches:
++                suggestion = _("Did you mean {possibility!r}?").format(
++                    possibility=matches[0]
++                )
++                message = f"{message} {suggestion}"
++
++            raise UsageError(message, ctx)
+ 
+     def invoke(self, ctx: Context) -> t.Any:
+         """Given a context, this invokes the attached callback (if it exists)
+@@ -1971,6 +2040,43 @@
+         rv.append(self.subcommand_metavar)
+         return rv
+ 
++    def _default_map_keys(self, ctx: Context) -> list[str]:
++        # Only subcommand names are consulted, so lazy groups do not have to
++        # load every command.
++        return [*super()._default_map_keys(ctx), *self.list_commands(ctx)]
++
++    def _check_subcommand_default_map(
++        self, ctx: Context, cmd_name: str | None
++    ) -> None:
++        """In strict mode, ensure the default map entry of the invoked
++        subcommand is a mapping.
++
++        :meta private:
++        """
++        default_map = ctx.default_map
++
++        if (
++            not ctx.strict_default_map
++            or ctx.resilient_parsing
++            or cmd_name is None
++            or not isinstance(default_map, abc.Mapping)
++            or cmd_name not in default_map
++        ):
++            return
++
++        value = default_map[cmd_name]
++
++        if value is UNSET or isinstance(value, abc.Mapping):
++            return
++
++        raise UsageError(
++            _(
++                "Value for subcommand {name!r} in default map for {command!r}"
++                " must be a mapping."
++            ).format(name=cmd_name, command=ctx.command_path),
++            ctx,
++        )
++
+     def format_options(self, ctx: Context, formatter: HelpFormatter) -> None:
+         super().format_options(ctx, formatter)
+         self.format_commands(ctx, formatter)
+@@ -2047,6 +2153,7 @@
+             with ctx:
+                 cmd_name, cmd, args = self.resolve_command(ctx, args)
+                 assert cmd is not None
++                self._check_subcommand_default_map(ctx, cmd_name)
+                 ctx.invoked_subcommand = cmd_name
+                 super().invoke(ctx)
+                 sub_ctx = cmd.make_context(cmd_name, args, parent=ctx)
+@@ -2069,6 +2176,7 @@
+             while args:
+                 cmd_name, cmd, args = self.resolve_command(ctx, args)
+                 assert cmd is not None
++                self._check_subcommand_default_map(ctx, cmd_name)
+                 sub_ctx = cmd.make_context(
+                     cmd_name,
+                     args,

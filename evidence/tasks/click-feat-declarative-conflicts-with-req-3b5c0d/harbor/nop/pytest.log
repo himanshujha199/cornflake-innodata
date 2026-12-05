@@ -1,0 +1,252 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+................................x....................................... [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+....................................sssssssssssssssssssss............... [ 63%]
+...ss................................................................... [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+.......s...........FFFFFFFFFFFFFFFFF.................................... [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+............................                                             [100%]
+=================================== FAILURES ===================================
+____________________________ test_option_attributes ____________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:35: in test_option_attributes
+    opt = click.Option(["--a"], conflicts_with=["b", "c"], requires=["d"])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+_____________________________ test_conflict_raises _____________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:44: in test_conflict_raises
+    result = runner.invoke(_conflict_cli(), ["--json", "--table"])
+                           ^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:16: in _conflict_cli
+    @click.option("--json", is_flag=True, conflicts_with=["table"], **json_kwargs)
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+_________________________ test_conflict_each_alone_ok __________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:50: in test_conflict_each_alone_ok
+    cli = _conflict_cli()
+          ^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:16: in _conflict_cli
+    @click.option("--json", is_flag=True, conflicts_with=["table"], **json_kwargs)
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+______________ test_conflict_standalone_false_raises_usage_error _______________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:61: in test_conflict_standalone_false_raises_usage_error
+    _conflict_cli().main(["--json", "--table"], standalone_mode=False)
+    ^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:16: in _conflict_cli
+    @click.option("--json", is_flag=True, conflicts_with=["table"], **json_kwargs)
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+_________________________ test_requires_missing_raises _________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:65: in test_requires_missing_raises
+    result = runner.invoke(_requires_cli(), ["--password", "x"])
+                           ^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:26: in _requires_cli
+    @click.option("--password", requires=["user"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'requires'
+___________________________ test_requires_satisfied ____________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:71: in test_requires_satisfied
+    result = runner.invoke(_requires_cli(), ["--password", "x", "--user", "bob"])
+                           ^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:26: in _requires_cli
+    @click.option("--password", requires=["user"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'requires'
+____________________ test_requires_default_does_not_satisfy ____________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:79: in test_requires_default_does_not_satisfy
+    result = runner.invoke(_requires_cli(default="admin"), ["--password", "x"])
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:26: in _requires_cli
+    @click.option("--password", requires=["user"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'requires'
+____________________ test_default_does_not_trigger_conflict ____________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:86: in test_default_does_not_trigger_conflict
+    @click.option("--json", is_flag=True, conflicts_with=["table"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+_______________________ test_default_map_never_triggers ________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:97: in test_default_map_never_triggers
+    cli = _conflict_cli()
+          ^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:16: in _conflict_cli
+    @click.option("--json", is_flag=True, conflicts_with=["table"], **json_kwargs)
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+___________________ test_envvar_triggers_conflict_with_hint ____________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:112: in test_envvar_triggers_conflict_with_hint
+    cli = _conflict_cli(envvar="JSON", show_envvar=True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:16: in _conflict_cli
+    @click.option("--json", is_flag=True, conflicts_with=["table"], **json_kwargs)
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+________________________ test_envvar_satisfies_requires ________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:122: in test_envvar_satisfies_requires
+    cli = _requires_cli(envvar="APP_USER")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:26: in _requires_cli
+    @click.option("--password", requires=["user"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'requires'
+_____________________ test_prompt_value_triggers_conflict ______________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:130: in test_prompt_value_triggers_conflict
+    @click.option("--name", prompt=True, conflicts_with=["table"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+_____________________ test_unknown_name_raises_value_error _____________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:146: in test_unknown_name_raises_value_error
+    @click.option("--json", is_flag=True, conflicts_with=["tabel"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+__________________________ test_help_shows_relations ___________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:167: in test_help_shows_relations
+    @click.option("--password", default="p", show_default=True, requires=["user"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'requires'
+________________________ test_help_order_after_required ________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:180: in test_help_order_after_required
+    @click.option("--name", required=True, conflicts_with=["table"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+___________________________ test_get_help_extra_keys ___________________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:191: in test_get_help_extra_keys
+    @click.option("--json", is_flag=True, conflicts_with=["table"], requires=["user"])
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+_____________________ test_resilient_parsing_skips_checks ______________________
+tests/test_tf_declarative-conflicts-with-requires-betw.py:210: in test_resilient_parsing_skips_checks
+    cli = _conflict_cli()
+          ^^^^^^^^^^^^^^^
+tests/test_tf_declarative-conflicts-with-requires-betw.py:16: in _conflict_cli
+    @click.option("--json", is_flag=True, conflicts_with=["table"], **json_kwargs)
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/decorators.py:374: in decorator
+    _param_memo(f, cls(param_decls, **attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:3004: in __init__
+    super().__init__(
+E   TypeError: Parameter.__init__() got an unexpected keyword argument 'conflicts_with'
+=========================== short test summary info ============================
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_option_attributes
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_raises
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_each_alone_ok
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_standalone_false_raises_usage_error
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_missing_raises
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_satisfied
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_default_does_not_satisfy
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_default_does_not_trigger_conflict
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_default_map_never_triggers
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_envvar_triggers_conflict_with_hint
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_envvar_satisfies_requires
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_prompt_value_triggers_conflict
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_unknown_name_raises_value_error
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_help_shows_relations
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_help_order_after_required
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_get_help_extra_keys
+FAILED tests/test_tf_declarative-conflicts-with-requires-betw.py::test_resilient_parsing_skips_checks
+17 failed, 2434 passed, 24 skipped, 31000 deselected, 1 xfailed in 4.03s

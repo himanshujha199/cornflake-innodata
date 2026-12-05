@@ -1,0 +1,523 @@
+diff --git a/src/marshmallow/decorators.py b/src/marshmallow/decorators.py
+index d98d2ef..8ac319b 100644
+--- a/src/marshmallow/decorators.py
++++ b/src/marshmallow/decorators.py
+@@ -70,6 +70,9 @@ from __future__ import annotations
+ import functools
+ import typing
+ from collections import defaultdict
++from collections.abc import Collection, Mapping
++
++from marshmallow.exceptions import StringNotCollectionError
+ 
+ PRE_DUMP = "pre_dump"
+ POST_DUMP = "post_dump"
+@@ -99,7 +102,7 @@ def validates_schema(
+     *,
+     pass_collection: bool = False,
+     pass_original: bool = False,
+-    skip_on_field_errors: bool = True,
++    skip_on_field_errors: bool | typing.Collection[str] = True,
+ ) -> typing.Callable[..., typing.Any]:
+     """Register a schema-level validator.
+ 
+@@ -113,7 +116,15 @@ def validates_schema(
+     If ``skip_on_field_errors=True``, this validation method will be skipped whenever
+     validation errors have been detected when validating fields.
+ 
++    If ``skip_on_field_errors`` is a collection of field names, this validation method
++    will be skipped only when at least one of those fields has a field-level error.
++    Names are schema attribute names; errors are matched on each field's ``data_key``.
++    With ``many=True``, the check is made per item when ``index_errors`` is enabled
++    (the default), and across all items otherwise. Passing a plain string raises
++    `StringNotCollectionError <marshmallow.exceptions.StringNotCollectionError>`.
++
+     .. versionchanged:: 3.0.0b1 ``skip_on_field_errors`` defaults to `True`.
++    .. versionchanged:: 4.5.0 ``skip_on_field_errors`` accepts a collection of field names.
+     .. versionchanged:: 3.0.0 ``partial`` and ``many`` are always passed as keyword arguments to
+         the decorated method.
+     .. versionchanged:: 4.0.0 ``unknown`` is passed as a keyword argument to the decorated method.
+@@ -121,6 +132,18 @@ def validates_schema(
+     .. versionchanged:: 4.0.0 ``pass_collection``, ``pass_original``, and ``skip_on_field_errors``
+         are keyword-only arguments.
+     """
++    if not isinstance(skip_on_field_errors, bool):
++        if isinstance(skip_on_field_errors, str):
++            raise StringNotCollectionError(
++                '"skip_on_field_errors" should be a bool or a collection of field names.'
++            )
++        if isinstance(skip_on_field_errors, bytes | Mapping) or not isinstance(
++            skip_on_field_errors, Collection
++        ):
++            raise TypeError(
++                '"skip_on_field_errors" should be a bool or a collection of field names.'
++            )
++        skip_on_field_errors = frozenset(skip_on_field_errors)
+     return set_hook(
+         fn,
+         VALIDATES_SCHEMA,
+diff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py
+index f68da9d..1f5cc2f 100644
+--- a/src/marshmallow/schema.py
++++ b/src/marshmallow/schema.py
+@@ -15,7 +15,7 @@ import typing
+ import uuid
+ from abc import ABCMeta
+ from collections import defaultdict
+-from collections.abc import Mapping, Sequence
++from collections.abc import Collection, Mapping, Sequence
+ from itertools import zip_longest
+ 
+ from marshmallow import class_registry, types
+@@ -901,7 +901,11 @@ class Schema(metaclass=SchemaMeta):
+             )
+             # Run schema-level validation
+             if self._hooks[VALIDATES_SCHEMA]:
++                # Snapshot the field-level errors before schema validators can add more.
+                 field_errors = bool(error_store.errors)
++                field_error_keys = self._get_field_error_keys(
++                    error_store.errors, many=many
++                )
+                 self._invoke_schema_validators(
+                     error_store=error_store,
+                     pass_collection=True,
+@@ -911,6 +915,7 @@ class Schema(metaclass=SchemaMeta):
+                     partial=partial,
+                     unknown=unknown,
+                     field_errors=field_errors,
++                    field_error_keys=field_error_keys,
+                 )
+                 self._invoke_schema_validators(
+                     error_store=error_store,
+@@ -921,6 +926,7 @@ class Schema(metaclass=SchemaMeta):
+                     partial=partial,
+                     unknown=unknown,
+                     field_errors=field_errors,
++                    field_error_keys=field_error_keys,
+                 )
+             errors = error_store.errors
+             # Run post processors
+@@ -1181,20 +1187,35 @@ class Schema(metaclass=SchemaMeta):
+         many: bool,
+         partial: bool | types.StrSequenceOrSet | None,
+         field_errors: bool = False,
++        field_error_keys: Mapping[int | None, frozenset[str]] | None = None,
+         unknown: types.UnknownOption | None,
+     ):
++        if field_error_keys is None:
++            field_error_keys = {}
+         for attr_name, hook_many, validator_kwargs in self._hooks[VALIDATES_SCHEMA]:
+             if hook_many != pass_collection:
+                 continue
+             validator = getattr(self, attr_name)
+-            if field_errors and validator_kwargs["skip_on_field_errors"]:
+-                continue
++            skip_on_field_errors = validator_kwargs["skip_on_field_errors"]
++            skip_keys: frozenset[str] | None = None
++            if isinstance(skip_on_field_errors, bool):
++                if field_errors and skip_on_field_errors:
++                    continue
++            else:
++                skip_keys = self._get_error_keys_for_fields(skip_on_field_errors)
+             pass_original = validator_kwargs.get("pass_original", False)
+ 
+             if many and not pass_collection:
+                 for idx, (item, orig) in enumerate(
+                     zip(data, original_data, strict=True)
+                 ):
++                    if skip_keys is not None:
++                        if self.opts.index_errors:
++                            item_error_keys = field_error_keys.get(idx, frozenset())
++                        else:
++                            item_error_keys = field_error_keys.get(None, frozenset())
++                        if item_error_keys & skip_keys:
++                            continue
+                     self._run_validator(
+                         validator,
+                         item,
+@@ -1207,6 +1228,10 @@ class Schema(metaclass=SchemaMeta):
+                         pass_original=pass_original,
+                     )
+             else:
++                if skip_keys is not None and (
++                    field_error_keys.get(None, frozenset()) & skip_keys
++                ):
++                    continue
+                 self._run_validator(
+                     validator,
+                     data,
+@@ -1218,6 +1243,53 @@ class Schema(metaclass=SchemaMeta):
+                     unknown=unknown,
+                 )
+ 
++    def _get_error_keys_for_fields(
++        self, field_names: Collection[str]
++    ) -> frozenset[str]:
++        """Return the error-store keys (``data_key`` or attribute name) of the given
++        schema attribute names.
++
++        Names that are declared but excluded by ``only``/``exclude`` are accepted and
++        contribute no key, since such fields are never deserialized.
++
++        :raises ValueError: If a name is not a declared field.
++        """
++        keys: set[str] = set()
++        for field_name in field_names:
++            try:
++                field_obj = self.fields[field_name]
++            except KeyError as error:
++                if field_name in self.declared_fields:
++                    continue
++                raise ValueError(f'"{field_name}" field does not exist.') from error
++            keys.add(
++                field_obj.data_key if field_obj.data_key is not None else field_name
++            )
++        return frozenset(keys)
++
++    def _get_field_error_keys(
++        self, errors: Mapping[typing.Any, typing.Any], *, many: bool
++    ) -> dict[int | None, frozenset[str]]:
++        """Summarise which fields have errors, before schema validation runs.
++
++        Returns a mapping from item index to the error-store keys that have errors for
++        that item (only populated when errors are indexed, i.e. ``many`` with
++        ``index_errors`` enabled). The ``None`` key holds the keys with errors across
++        all items, or the keys of the unindexed errors.
++        """
++        if not (many and self.opts.index_errors):
++            return {None: frozenset(errors)}
++        keys_by_index: dict[int | None, frozenset[str]] = {}
++        all_keys: set[str] = set()
++        for key, messages in errors.items():
++            if isinstance(key, int) and isinstance(messages, dict):
++                keys_by_index[key] = frozenset(messages)
++                all_keys.update(messages)
++            else:
++                all_keys.add(key)
++        keys_by_index[None] = frozenset(all_keys)
++        return keys_by_index
++
+     def _invoke_processors(
+         self,
+         tag: str,
+diff --git a/tests/test_skip_on_field_errors_collection.py b/tests/test_skip_on_field_errors_collection.py
+new file mode 100644
+index 0000000..d0e1099
+--- /dev/null
++++ b/tests/test_skip_on_field_errors_collection.py
+@@ -0,0 +1,315 @@
++"""Tests for ``validates_schema(skip_on_field_errors=<collection of field names>)``."""
++
++import pytest
++
++from marshmallow import (
++    Schema,
++    ValidationError,
++    fields,
++    validates,
++    validates_schema,
++)
++from marshmallow.exceptions import StringNotCollectionError
++
++
++class PasswordSchema(Schema):
++    password = fields.Str()
++    confirm = fields.Str()
++    age = fields.Int()
++
++    @validates_schema(skip_on_field_errors=("password", "confirm"))
++    def check(self, data, **kwargs):
++        if data["password"] != data["confirm"]:
++            raise ValidationError("Passwords do not match")
++
++
++def test_spec_example_unrelated_field_error_does_not_skip():
++    with pytest.raises(ValidationError) as excinfo:
++        PasswordSchema().load({"password": "a", "confirm": "b", "age": "x"})
++    assert excinfo.value.messages == {
++        "age": ["Not a valid integer."],
++        "_schema": ["Passwords do not match"],
++    }
++
++
++def test_spec_example_listed_field_error_skips():
++    with pytest.raises(ValidationError) as excinfo:
++        PasswordSchema().load({"password": 1, "confirm": "b"})
++    assert excinfo.value.messages == {"password": ["Not a valid string."]}
++
++
++def test_collection_types_are_accepted():
++    for collection in (
++        ("password", "confirm"),
++        ["password", "confirm"],
++        {"password", "confirm"},
++        frozenset({"password", "confirm"}),
++    ):
++
++        class MySchema(Schema):
++            password = fields.Str()
++            confirm = fields.Str()
++
++            @validates_schema(skip_on_field_errors=collection)
++            def check(self, data, **kwargs):
++                raise ValidationError("always")
++
++        with pytest.raises(ValidationError) as excinfo:
++            MySchema().load({"password": 1, "confirm": "b"})
++        assert excinfo.value.messages == {"password": ["Not a valid string."]}
++
++
++def test_empty_collection_never_skips():
++    class MySchema(Schema):
++        foo = fields.Int()
++
++        @validates_schema(skip_on_field_errors=())
++        def check(self, data, **kwargs):
++            raise ValidationError("ran", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema().load({"foo": "not an int"})
++    assert excinfo.value.messages == {
++        "foo": ["Not a valid integer."],
++        "_schema": ["ran"],
++    }
++
++
++def test_schema_errors_from_other_validators_do_not_count():
++    class MySchema(Schema):
++        foo = fields.Int()
++        bar = fields.Int()
++
++        @validates_schema(skip_on_field_errors=False)
++        def first(self, data, **kwargs):
++            raise ValidationError("first failed", "bar")
++
++        @validates_schema(skip_on_field_errors=("bar",))
++        def second(self, data, **kwargs):
++            raise ValidationError("second ran", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema().load({"foo": 1, "bar": 2})
++    # ``second`` is not skipped by the error produced by ``first``.
++    assert excinfo.value.messages == {
++        "bar": ["first failed"],
++        "_schema": ["second ran"],
++    }
++
++
++def test_validates_field_error_counts():
++    class MySchema(Schema):
++        foo = fields.Int()
++        bar = fields.Int()
++
++        @validates("foo")
++        def validate_foo(self, value, **kwargs):
++            raise ValidationError("bad foo")
++
++        @validates_schema(skip_on_field_errors=("foo",))
++        def check(self, data, **kwargs):
++            raise ValidationError("should be skipped", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema().load({"foo": 1, "bar": 2})
++    assert excinfo.value.messages == {"foo": ["bad foo"]}
++
++
++def test_nested_error_counts():
++    class Inner(Schema):
++        x = fields.Int(required=True)
++
++    class MySchema(Schema):
++        nested = fields.Nested(Inner)
++        other = fields.Int()
++
++        @validates_schema(skip_on_field_errors=("nested",))
++        def check(self, data, **kwargs):
++            raise ValidationError("should be skipped", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema().load({"nested": {}, "other": 1})
++    assert excinfo.value.messages == {"nested": {"x": ["Missing data for required field."]}}
++
++
++def test_data_key_is_used_for_matching():
++    class MySchema(Schema):
++        password = fields.Str(data_key="pwd")
++        confirm = fields.Str()
++
++        @validates_schema(skip_on_field_errors=("password",))
++        def check(self, data, **kwargs):
++            raise ValidationError("should be skipped", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema().load({"pwd": 1, "confirm": "b"})
++    assert excinfo.value.messages == {"pwd": ["Not a valid string."]}
++
++
++def test_many_indexed_skips_only_affected_items():
++    class MySchema(Schema):
++        password = fields.Str()
++        confirm = fields.Str()
++        age = fields.Int()
++
++        @validates_schema(skip_on_field_errors=("password", "confirm"))
++        def check(self, data, **kwargs):
++            if data["password"] != data["confirm"]:
++                raise ValidationError("Passwords do not match")
++
++    data = [
++        {"password": "a", "confirm": "b", "age": "x"},  # validator runs
++        {"password": 1, "confirm": "b"},  # validator skipped
++        {"password": "c", "confirm": "c"},  # valid
++    ]
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema(many=True).load(data)
++    assert excinfo.value.messages == {
++        0: {
++            "age": ["Not a valid integer."],
++            "_schema": ["Passwords do not match"],
++        },
++        1: {"password": ["Not a valid string."]},
++    }
++
++
++def test_many_not_indexed_skips_globally():
++    class MySchema(Schema):
++        password = fields.Str()
++        confirm = fields.Str()
++
++        class Meta:
++            index_errors = False
++
++        @validates_schema(skip_on_field_errors=("password",))
++        def check(self, data, **kwargs):
++            raise ValidationError("should be skipped", "_schema")
++
++    # One item has a listed-field error, so the validator is skipped for every item.
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema(many=True).load(
++            [{"password": "a", "confirm": "b"}, {"password": 1, "confirm": "b"}]
++        )
++    assert excinfo.value.messages == {"password": ["Not a valid string."]}
++
++    # Errors on unlisted fields don't skip the validator for any item.
++    class Unrelated(Schema):
++        password = fields.Str()
++        confirm = fields.Str()
++        age = fields.Int()
++
++        class Meta:
++            index_errors = False
++
++        @validates_schema(skip_on_field_errors=("password",))
++        def check(self, data, **kwargs):
++            raise ValidationError("ran", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        Unrelated(many=True).load([{"password": "a", "confirm": "b", "age": "x"}])
++    # The validator ran. Its error is indexed even with index_errors=False, which is
++    # existing behaviour of schema-level validators.
++    assert excinfo.value.messages == {
++        "age": ["Not a valid integer."],
++        0: {"_schema": ["ran"]},
++    }
++
++
++def test_many_pass_collection_skips_if_any_item_has_listed_error():
++    class MySchema(Schema):
++        password = fields.Str()
++        confirm = fields.Str()
++
++        @validates_schema(
++            skip_on_field_errors=("password",), pass_collection=True
++        )
++        def check(self, data, many, **kwargs):
++            raise ValidationError("should be skipped", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema(many=True).load(
++            [{"password": "a", "confirm": "b"}, {"password": 1, "confirm": "b"}]
++        )
++    assert excinfo.value.messages == {1: {"password": ["Not a valid string."]}}
++
++    # Unlisted-field error on one item doesn't skip the collection-level validator.
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema(many=True).load(
++            [{"password": "a", "confirm": 2}, {"password": "c", "confirm": "b"}]
++        )
++    assert excinfo.value.messages == {
++        0: {"confirm": ["Not a valid string."]},
++        "_schema": ["should be skipped"],
++    }
++
++
++def test_undeclared_name_raises_value_error_even_without_errors():
++    class MySchema(Schema):
++        foo = fields.Int()
++
++        @validates_schema(skip_on_field_errors=("foo", "nope"))
++        def check(self, data, **kwargs):
++            pass
++
++    with pytest.raises(ValueError, match='"nope" field does not exist.'):
++        MySchema().load({"foo": 1})
++    with pytest.raises(ValueError, match='"nope" field does not exist.'):
++        MySchema().validate({"foo": 1})
++
++
++def test_declared_but_excluded_name_is_accepted_and_never_counts():
++    class MySchema(Schema):
++        foo = fields.Int()
++        bar = fields.Int()
++
++        class Meta:
++            only = ("foo",)
++
++        @validates_schema(skip_on_field_errors=("bar",))
++        def check(self, data, **kwargs):
++            raise ValidationError("ran", "_schema")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema().load({"foo": "x"})
++    assert excinfo.value.messages == {
++        "foo": ["Not a valid integer."],
++        "_schema": ["ran"],
++    }
++
++
++def test_string_raises_string_not_collection_error_on_decoration():
++    with pytest.raises(StringNotCollectionError):
++
++        class MySchema(Schema):
++            password = fields.Str()
++
++            @validates_schema(skip_on_field_errors="password")
++            def check(self, data, **kwargs):
++                pass
++
++
++@pytest.mark.parametrize("value", [1, None, 1.5, {"password": True}, b"password"])
++def test_invalid_type_raises_type_error_on_decoration(value):
++    with pytest.raises(TypeError):
++        validates_schema(skip_on_field_errors=value)
++
++
++def test_bool_values_keep_existing_behaviour():
++    class MySchema(Schema):
++        foo = fields.Int()
++        bar = fields.Int()
++
++        @validates_schema(skip_on_field_errors=True)
++        def skipped(self, data, **kwargs):
++            raise ValidationError("skipped", "_schema")
++
++        @validates_schema(skip_on_field_errors=False)
++        def ran(self, data, **kwargs):
++            raise ValidationError("ran", "bar")
++
++    with pytest.raises(ValidationError) as excinfo:
++        MySchema().load({"foo": "x", "bar": 2})
++    assert excinfo.value.messages == {
++        "foo": ["Not a valid integer."],
++        "bar": ["ran"],
++    }

@@ -1,0 +1,244 @@
+diff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py
+--- a/src/click/_termui_impl.py
++++ b/src/click/_termui_impl.py
+@@ -38,6 +38,15 @@
+ else:
+     BEFORE_BAR = "\r\033[?25l"
+     AFTER_BAR = "\033[?25h\n"
++
++
++def _get_terminal_columns() -> int:
++    """Return the number of columns of the terminal. ``CliRunner`` replaces
++    this during isolation with ``tty=True`` to use a fixed width.
++    """
++    import shutil
++
++    return shutil.get_terminal_size().columns
+ 
+ 
+ class ProgressBar(t.Generic[V]):
+@@ -261,12 +270,10 @@
+         buf = []
+         # Update width in case the terminal has been resized
+         if self.autowidth:
+-            import shutil
+-
+             old_width = self.width
+             self.width = 0
+             clutter_length = term_len(self.format_progress_line())
+-            new_width = max(0, shutil.get_terminal_size().columns - clutter_length)
++            new_width = max(0, _get_terminal_columns() - clutter_length)
+             if new_width < old_width and self.max_width is not None:
+                 buf.append(BEFORE_BAR)
+                 buf.append(" " * self.max_width)
+diff --git a/src/click/testing.py b/src/click/testing.py
+--- a/src/click/testing.py
++++ b/src/click/testing.py
+@@ -12,6 +12,7 @@
+ from types import TracebackType
+ 
+ from . import _compat
++from . import _termui_impl
+ from . import formatting
+ from . import termui
+ from . import utils
+@@ -168,18 +169,31 @@
+     _name: str
+     _mode: str
+     _original_fd: int
++    _tty: bool
+ 
+     def __init__(
+         self,
+         buffer: t.BinaryIO,
+         name: str,
+         mode: str,
++        tty: bool = False,
+         **kwargs: t.Any,
+     ) -> None:
+         super().__init__(buffer, **kwargs)
+         self._name = name
+         self._mode = mode
+         self._original_fd = -1
++        self._tty = tty
++
++    def isatty(self) -> bool:
++        """Report a terminal when ``CliRunner`` simulates one with
++        ``tty=True``, otherwise delegate to the buffer.
++
++        .. versionadded:: 8.5.0
++        """
++        if self._tty:
++            return True
++        return super().isatty()
+ 
+     def close(self) -> None:
+         """The buffer this object contains belongs to some other object,
+@@ -336,6 +350,14 @@
+         ``1`` and ``2`` via :func:`os.dup2` to a temporary file, also catching
+         output from stale stream references, C extensions, and subprocesses.
+         ``fd`` is not supported on Windows.
++    :param tty: Simulate an interactive terminal: the isolated standard
++        streams report :meth:`~io.IOBase.isatty` as ``True`` so terminal-only
++        code paths (progress bars, :func:`~click.clear`, :func:`~click.pause`)
++        run. Pagers fall back to writing to the captured stdout and
++        :func:`~click.termui.raw_terminal` does not touch the real terminal.
++
++    .. versionchanged:: 8.5.0
++        Added the ``tty`` parameter.
+ 
+     .. versionchanged:: 8.4.0
+         Added the ``capture`` parameter. The default ``sys`` mode no longer exposes the
+@@ -355,6 +377,7 @@
+     echo_stdin: bool
+     catch_exceptions: bool
+     capture: CaptureMode
++    tty: bool
+ 
+     def __init__(
+         self,
+@@ -363,6 +386,7 @@
+         echo_stdin: bool = False,
+         catch_exceptions: bool = True,
+         capture: CaptureMode = "sys",
++        tty: bool = False,
+     ) -> None:
+         if capture not in {"sys", "fd"}:
+             raise ValueError(
+@@ -377,6 +401,7 @@
+         self.echo_stdin = echo_stdin
+         self.catch_exceptions = catch_exceptions
+         self.capture = capture
++        self.tty = tty
+ 
+     def get_default_prog_name(self, cli: Command) -> str:
+         """Given a command object it will return the default program name
+@@ -400,6 +425,7 @@
+         input: str | bytes | t.IO[t.Any] | None = None,
+         env: cabc.Mapping[str, str | None] | None = None,
+         color: bool = False,
++        tty: bool | None = None,
+     ) -> cabc.Generator[tuple[io.BytesIO, io.BytesIO, io.BytesIO]]:
+         """A context manager that sets up the isolation for invoking of a
+         command line tool.  This sets up `<stdin>` with the given input data
+@@ -413,6 +439,11 @@
+         :param env: the environment overrides as dictionary.
+         :param color: whether the output should contain color codes. The
+                       application can still override this explicitly.
++        :param tty: simulate an interactive terminal. If :data:`None`, the
++                    value from :class:`CliRunner` is used.
++
++        .. versionchanged:: 8.5.0
++            Added the ``tty`` parameter.
+ 
+         .. versionadded:: 8.2
+             An additional output stream is returned, which is a mix of
+@@ -428,6 +459,9 @@
+         .. versionchanged:: 4.0
+             Added the ``color`` parameter.
+         """
++        if tty is None:
++            tty = self.tty
++
+         bytes_input = make_input_stream(input, self.charset)
+         echo_input = None
+ 
+@@ -447,7 +481,7 @@
+             )
+ 
+         sys.stdin = text_input = _NamedTextIOWrapper(
+-            bytes_input, encoding=self.charset, name="<stdin>", mode="r"
++            bytes_input, encoding=self.charset, name="<stdin>", mode="r", tty=tty
+         )
+ 
+         if self.echo_stdin:
+@@ -460,6 +494,7 @@
+             encoding=self.charset,
+             name="<stdout>",
+             mode="w",
++            tty=tty,
+         )
+ 
+         sys.stderr = _NamedTextIOWrapper(
+@@ -468,6 +503,7 @@
+             name="<stderr>",
+             mode="w",
+             errors="backslashreplace",
++            tty=tty,
+         )
+ 
+         @_pause_echo(echo_input)  # type: ignore
+@@ -559,6 +595,32 @@
+             )
+ 
+         pdb.Pdb.__init__ = _patched_pdb_init  # type: ignore[assignment]
++
++        old_pager_contextmanager = _termui_impl._pager_contextmanager
++        old_raw_terminal = _termui_impl.raw_terminal
++        old_get_terminal_columns = _termui_impl._get_terminal_columns
++
++        if tty:
++
++            def _tty_pager_contextmanager(
++                color: bool | None = None,
++            ) -> t.ContextManager[tuple[t.TextIO, bool | None]]:
++                # Never spawn a pager subprocess in tests: write to the
++                # captured stdout, honoring the runner's color setting.
++                if color is None:
++                    color = default_color
++                return _termui_impl._nullpager(t.cast(t.TextIO, sys.stdout), color)
++
++            @contextlib.contextmanager
++            def _tty_raw_terminal() -> cabc.Iterator[int]:
++                yield -1
++
++            def _tty_get_terminal_columns() -> int:
++                return formatting.FORCED_WIDTH or 80
++
++            _termui_impl._pager_contextmanager = _tty_pager_contextmanager
++            _termui_impl.raw_terminal = _tty_raw_terminal  # type: ignore[assignment]
++            _termui_impl._get_terminal_columns = _tty_get_terminal_columns
+ 
+         old_env = {}
+         try:
+@@ -591,6 +653,9 @@
+             _compat.should_strip_ansi = old__compat_should_strip_ansi
+             formatting.FORCED_WIDTH = old_forced_width
+             pdb.Pdb.__init__ = old_pdb_init  # type: ignore[method-assign]
++            _termui_impl._pager_contextmanager = old_pager_contextmanager
++            _termui_impl.raw_terminal = old_raw_terminal
++            _termui_impl._get_terminal_columns = old_get_terminal_columns
+ 
+     def invoke(
+         self,
+@@ -600,6 +665,7 @@
+         env: cabc.Mapping[str, str | None] | None = None,
+         catch_exceptions: bool | None = None,
+         color: bool = False,
++        tty: bool | None = None,
+         **extra: t.Any,
+     ) -> Result:
+         """Invokes a command in an isolated environment.  The arguments are
+@@ -622,6 +688,11 @@
+         :param extra: the keyword arguments to pass to :meth:`main`.
+         :param color: whether the output should contain color codes. The
+                       application can still override this explicitly.
++        :param tty: simulate an interactive terminal. If :data:`None`, the
++                    value from :class:`CliRunner` is used.
++
++        .. versionchanged:: 8.5.0
++            Added the ``tty`` parameter.
+ 
+         .. versionadded:: 8.2
+             The result object has the ``output_bytes`` attribute with
+@@ -662,7 +733,9 @@
+             except OSError:
+                 cap_out = cap_err = None
+ 
+-        with self.isolation(input=input, env=env, color=color) as outstreams:
++        with self.isolation(
++            input=input, env=env, color=color, tty=tty
++        ) as outstreams:
+             # Point the captured streams' fileno() at the saved (original)
+             # fd so that C-level consumers like faulthandler keep working
+             # while fd 1/2 are redirected to the capture tmpfile.

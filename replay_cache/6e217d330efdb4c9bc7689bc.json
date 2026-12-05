@@ -1,0 +1,332 @@
+{
+ "model": "opus",
+ "system": "You audit coding-task specifications against the hidden tests that will grade them.\nAssume you have NEVER seen this library: ignore anything you know about it. The engineer\ndoing the task knows only the instruction text plus the code already in the repo.\n\nFor EACH assert (or pytest.raises / expected exception) in the tests, decide:\n- supported: the instruction text states this behaviour (the value, format, exception type,\n  default, boundary rule, name...), or it follows by plain logic from stated rules.\n  Give the exact supporting text from the instruction in \"quote\", copied character for character\n  (a short contiguous excerpt is best).\n- unsupported: the engineer would have to guess or use outside knowledge of this library.\n  Put \"\" in quote and say what is missing.\nCalling, constructing or importing the function named in the Interface section is always supported.\nBe strict and literal.",
+ "prompt": "## Instruction\n# Strict default_map validation\n\nMany applications load a configuration file into `Context.default_map` to supply defaults for options and arguments. Right now any key that doesn't match a parameter is silently ignored. So a typo like `prot` instead of `port`, or a misspelled subcommand section, goes unnoticed and the user's setting is never applied. I'd like an opt-in strict mode that reports unknown keys in the default map as a usage error and suggests the closest valid key. It must not force lazily loaded groups to import every subcommand.\n\n## Requirements\n- `click.Context` accepts a new keyword argument `strict_default_map`. If it is not given (or is `None`), the context inherits the value from its parent context, or uses `False` if there is no parent. The resolved value is stored as a boolean in the `Context.strict_default_map` attribute. It can also be set through `context_settings={'strict_default_map': True}`, or passed as an extra keyword to `main()` / `CliRunner.invoke()`, like other context settings. Strict mode is off by default. When it is off, unknown keys are silently ignored exactly as before.\n- In strict mode, a context's `default_map` is checked after that context's parameters have been parsed and processed. Each key must be either the name of one of the command's parameters or, for a `Group` (including `CommandCollection`), the name of a subcommand as returned by `list_commands(ctx)`. Any other key raises `click.UsageError`, which exits with code 2 in standalone mode.\n- The unknown-key error message has the form `Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?`. The key is shown with `repr`. The command is the context's `command_path`, also shown with `repr`. The suggestion sentence names only the single closest valid key (a parameter name or, for groups, a subcommand name), chosen by close string matching. If no valid key is close enough, the message ends after the first sentence, for example `Unknown key 'zzzzzz' in default map for 'cli'.`.\n- Subcommand sections are validated lazily. When a group's map is checked, only subcommand names are consulted (through `list_commands`); no commands are loaded with `get_command`. A subcommand's nested map is validated only when that subcommand is actually invoked, as part of parsing its own context. Unknown keys inside the section of a subcommand that is not invoked are therefore not reported.\n- When a subcommand is invoked and the group's default map has an entry for it whose value is not a mapping (and is not the internal UNSET sentinel), a `click.UsageError` is raised with the message `Value for subcommand 'serve' in default map for 'cli' must be a mapping.`. The first name is the subcommand name and the second is the group's `command_path`. A non-mapping value for a subcommand that is not invoked is not reported.\n- The strict check ignores default map entries whose value is the internal `UNSET` sentinel (`click._utils.UNSET`), whatever their key.\n- The strict check is skipped when the context uses resilient parsing, and when the context has no default map (`None`). The help option is eager and exits during parameter processing, so `--help` still works (exit code 0) even when the default map contains unknown keys.\n- Valid keys keep working normally in strict mode. Parameter values from the default map are applied as usual, and nested subcommand maps are passed to the subcommand's context as usual.\n\n## Interface\n```python\nclick.Context(command, parent=None, ..., show_default=None, strict_default_map: bool | None = None)  # None inherits from parent, else False; stored as Context.strict_default_map (bool)\n```\n```python\nclick.Command(..., context_settings={'strict_default_map': True})\n```\n\n## Examples\n- @click.command(context_settings={'strict_default_map': True})\n@click.option('--port', default=80)\ndef cli(port): ...\n# CliRunner().invoke(cli, [], default_map={'prot': 8080}) -> exit 2, output contains\n# \"Error: Unknown key 'prot' in default map for 'cli'. Did you mean 'port'?\"\n- # group 'cli' with subcommand 'serve', default_map={'serve': {'prot': 1}} and 'cli serve' invoked ->\n# \"Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?\"\n- # default_map={'serve': 5}, 'cli serve' invoked ->\n# \"Value for subcommand 'serve' in default map for 'cli' must be a mapping.\"\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Hidden tests\n```python\n# tests/test_tf_strict-default-map-validation.py::test_command_collection_sources\ndef test_command_collection_sources(runner):\n    @click.group()\n    def source():\n        pass\n\n    @source.command()\n    @click.option(\"--port\", default=1)\n    def serve(port):\n        click.echo(f\"port={port}\")\n\n    cli = click.CommandCollection(\n        \"cli\", sources=[source], context_settings={\"strict_default_map\": True}\n    )\n    result = runner.invoke(cli, [\"serve\"], default_map={\"serve\": {\"port\": 7}})\n    assert result.exit_code == 0\n    assert result.output == \"port=7\\n\"\n\n    result = runner.invoke(cli, [\"serve\"], default_map={\"srve\": {\"port\": 7}})\n    assert result.exit_code == 2\n    assert \"Did you mean 'serve'?\" in result.output\n\n\n# tests/test_tf_strict-default-map-validation.py::test_context_attribute_default_and_inheritance\ndef test_context_attribute_default_and_inheritance():\n    cli = make_cmd()\n    ctx = click.Context(cli)\n    assert ctx.strict_default_map is False\n    parent = click.Context(cli, strict_default_map=True)\n    assert parent.strict_default_map is True\n    child = click.Context(cli, parent=parent, info_name=\"x\")\n    assert child.strict_default_map is True\n    child2 = click.Context(cli, parent=parent, info_name=\"x\", strict_default_map=False)\n    assert child2.strict_default_map is False\n\n\n# tests/test_tf_strict-default-map-validation.py::test_extra_kwarg_enables\ndef test_extra_kwarg_enables(runner):\n    cli = make_cmd()\n    result = runner.invoke(cli, [], default_map={\"prot\": 1}, strict_default_map=True)\n    assert result.exit_code == 2\n    assert \"Unknown key 'prot'\" in result.output\n\n\n# tests/test_tf_strict-default-map-validation.py::test_group_unknown_top_level_key\ndef test_group_unknown_top_level_key(runner):\n    cli = make_group(strict_default_map=True)\n    result = runner.invoke(cli, [\"status\"], default_map={\"serv\": {\"port\": 1}})\n    assert result.exit_code == 2\n    assert (\n        \"Unknown key 'serv' in default map for 'cli'. Did you mean 'serve'?\"\n        in result.output\n    )\n\n\n# tests/test_tf_strict-default-map-validation.py::test_group_valid_nested\ndef test_group_valid_nested(runner):\n    cli = make_group(strict_default_map=True)\n    result = runner.invoke(\n        cli, [\"serve\"], default_map={\"debug\": True, \"serve\": {\"port\": 5}}\n    )\n    assert result.exit_code == 0\n    assert result.output == \"port=5\\n\"\n\n\n# tests/test_tf_strict-default-map-validation.py::test_help_not_blocked\ndef test_help_not_blocked(runner):\n    cli = make_cmd(strict_default_map=True)\n    result = runner.invoke(cli, [\"--help\"], default_map={\"prot\": 1})\n    assert result.exit_code == 0\n    assert \"Show this message and exit.\" in result.output\n\n\n# tests/test_tf_strict-default-map-validation.py::test_lazy_group_does_not_load_other_commands\ndef test_lazy_group_does_not_load_other_commands(runner):\n    loaded = []\n\n    class LazyGroup(click.Group):\n        def list_commands(self, ctx):\n            return [\"a\", \"b\"]\n\n        def get_command(self, ctx, name):\n            if name not in (\"a\", \"b\"):\n                return None\n            loaded.append(name)\n\n            @click.command(name)\n            @click.option(\"--x\", default=0)\n            def cmd(x):\n                click.echo(f\"{name}{x}\")\n\n            return cmd\n\n    cli = LazyGroup(\"cli\", context_settings={\"strict_default_map\": True})\n    result = runner.invoke(cli, [\"a\"], default_map={\"a\": {\"x\": 3}, \"b\": {\"bogus\": 1}})\n    assert result.exit_code == 0, result.output\n    assert result.output == \"a3\\n\"\n    assert loaded == [\"a\"]\n\n\n# tests/test_tf_strict-default-map-validation.py::test_nested_unknown_key_inherited\ndef test_nested_unknown_key_inherited(runner):\n    cli = make_group(strict_default_map=True)\n    result = runner.invoke(cli, [\"serve\"], default_map={\"serve\": {\"prot\": 1}})\n    assert result.exit_code == 2\n    assert (\n        \"Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?\"\n        in result.output\n    )\n\n\n# tests/test_tf_strict-default-map-validation.py::test_non_mapping_subcommand_value\ndef test_non_mapping_subcommand_value(runner):\n    cli = make_group(strict_default_map=True)\n    result = runner.invoke(cli, [\"serve\"], default_map={\"serve\": 5})\n    assert result.exit_code == 2\n    assert (\n        \"Error: Value for subcommand 'serve' in default map for 'cli' must be a\"\n        \" mapping.\" in result.output\n    )\n\n\n# tests/test_tf_strict-default-map-validation.py::test_non_mapping_uninvoked_subcommand_ignored\ndef test_non_mapping_uninvoked_subcommand_ignored(runner):\n    cli = make_group(strict_default_map=True)\n    result = runner.invoke(cli, [\"status\"], default_map={\"serve\": 5})\n    assert result.exit_code == 0\n    assert result.output == \"ok\\n\"\n\n\n# tests/test_tf_strict-default-map-validation.py::test_raises_usage_error_non_standalone\ndef test_raises_usage_error_non_standalone():\n    cli = make_cmd(strict_default_map=True)\n    with pytest.raises(click.UsageError) as exc_info:\n        cli.main(\n            [], prog_name=\"cli\", default_map={\"prot\": 1}, standalone_mode=False\n        )\n    assert exc_info.value.format_message() == (\n        \"Unknown key 'prot' in default map for 'cli'. Did you mean 'port'?\"\n    )\n\n\n# tests/test_tf_strict-default-map-validation.py::test_resilient_parsing_skips\ndef test_resilient_parsing_skips():\n    cli = make_cmd()\n    ctx = cli.make_context(\n        \"cli\",\n        [],\n        default_map={\"prot\": 1},\n        resilient_parsing=True,\n        strict_default_map=True,\n    )\n    assert ctx.strict_default_map is True\n\n\n# tests/test_tf_strict-default-map-validation.py::test_uninvoked_subcommand_not_validated\ndef test_uninvoked_subcommand_not_validated(runner):\n    cli = make_group(strict_default_map=True)\n    result = runner.invoke(cli, [\"status\"], default_map={\"serve\": {\"bogus\": 1}})\n    assert result.exit_code == 0\n    assert result.output == \"ok\\n\"\n\n\n# tests/test_tf_strict-default-map-validation.py::test_unknown_key_with_suggestion\ndef test_unknown_key_with_suggestion(runner):\n    cli = make_cmd(strict_default_map=True)\n    result = runner.invoke(cli, [], default_map={\"prot\": 8080})\n    assert result.exit_code == 2\n    assert (\n        \"Error: Unknown key 'prot' in default map for 'cli'. Did you mean 'port'?\"\n        in result.output\n    )\n\n\n# tests/test_tf_strict-default-map-validation.py::test_unknown_key_without_suggestion\ndef test_unknown_key_without_suggestion(runner):\n    cli = make_cmd(strict_default_map=True)\n    result = runner.invoke(cli, [], default_map={\"zzzzzz\": 1})\n    assert result.exit_code == 2\n    assert \"Error: Unknown key 'zzzzzz' in default map for 'cli'.\\n\" in result.output\n    assert \"Did you mean\" not in result.output\n\n\n# tests/test_tf_strict-default-map-validation.py::test_unset_values_ignored\ndef test_unset_values_ignored(runner):\n    cli = make_cmd(strict_default_map=True)\n    result = runner.invoke(cli, [], default_map={\"prot\": UNSET})\n    assert result.exit_code == 0\n    assert result.output == \"localhost:80\\n\"\n\n\n# tests/test_tf_strict-default-map-validation.py::test_valid_keys_applied\ndef test_valid_keys_applied(runner):\n    cli = make_cmd(strict_default_map=True)\n    result = runner.invoke(cli, [], default_map={\"port\": 9000, \"host\": \"h\"})\n    assert result.exit_code == 0\n    assert result.output == \"h:9000\\n\"\n\n```\n\nAudit every assertion above.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "assertions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "test": {
+       "type": "string"
+      },
+      "assertion": {
+       "type": "string",
+       "description": "the assert / raises line, abbreviated"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "supported",
+        "unsupported"
+       ]
+      },
+      "quote": {
+       "type": "string"
+      },
+      "missing": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "test",
+      "assertion",
+      "verdict",
+      "quote",
+      "missing"
+     ]
+    }
+   }
+  },
+  "required": [
+   "assertions"
+  ]
+ },
+ "salt": "v2:",
+ "output": {
+  "assertions": [
+   {
+    "test": "test_command_collection_sources",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "Valid keys keep working normally in strict mode.",
+    "missing": ""
+   },
+   {
+    "test": "test_command_collection_sources",
+    "assertion": "result.output == \"port=7\\n\"",
+    "verdict": "supported",
+    "quote": "nested subcommand maps are passed to the subcommand's context as usual",
+    "missing": ""
+   },
+   {
+    "test": "test_command_collection_sources",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "for a `Group` (including `CommandCollection`), the name of a subcommand as returned by `list_commands(ctx)`. Any other key raises `click.UsageError`, which exits with code 2",
+    "missing": ""
+   },
+   {
+    "test": "test_command_collection_sources",
+    "assertion": "\"Did you mean 'serve'?\" in result.output",
+    "verdict": "supported",
+    "quote": "The suggestion sentence names only the single closest valid key (a parameter name or, for groups, a subcommand name)",
+    "missing": ""
+   },
+   {
+    "test": "test_context_attribute_default_and_inheritance",
+    "assertion": "ctx.strict_default_map is False",
+    "verdict": "supported",
+    "quote": "or uses `False` if there is no parent",
+    "missing": ""
+   },
+   {
+    "test": "test_context_attribute_default_and_inheritance",
+    "assertion": "parent.strict_default_map is True",
+    "verdict": "supported",
+    "quote": "The resolved value is stored as a boolean in the `Context.strict_default_map` attribute.",
+    "missing": ""
+   },
+   {
+    "test": "test_context_attribute_default_and_inheritance",
+    "assertion": "child.strict_default_map is True",
+    "verdict": "supported",
+    "quote": "the context inherits the value from its parent context",
+    "missing": ""
+   },
+   {
+    "test": "test_context_attribute_default_and_inheritance",
+    "assertion": "child2.strict_default_map is False",
+    "verdict": "supported",
+    "quote": "If it is not given (or is `None`), the context inherits the value from its parent context",
+    "missing": ""
+   },
+   {
+    "test": "test_extra_kwarg_enables",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "or passed as an extra keyword to `main()` / `CliRunner.invoke()`",
+    "missing": ""
+   },
+   {
+    "test": "test_extra_kwarg_enables",
+    "assertion": "\"Unknown key 'prot'\" in result.output",
+    "verdict": "supported",
+    "quote": "Unknown key 'prot' in default map for 'cli serve'.",
+    "missing": ""
+   },
+   {
+    "test": "test_group_unknown_top_level_key",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "Any other key raises `click.UsageError`, which exits with code 2 in standalone mode.",
+    "missing": ""
+   },
+   {
+    "test": "test_group_unknown_top_level_key",
+    "assertion": "\"Unknown key 'serv' in default map for 'cli'. Did you mean 'serve'?\" in output",
+    "verdict": "supported",
+    "quote": "The suggestion sentence names only the single closest valid key (a parameter name or, for groups, a subcommand name)",
+    "missing": ""
+   },
+   {
+    "test": "test_group_valid_nested",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "Valid keys keep working normally in strict mode.",
+    "missing": ""
+   },
+   {
+    "test": "test_group_valid_nested",
+    "assertion": "result.output == \"port=5\\n\"",
+    "verdict": "supported",
+    "quote": "nested subcommand maps are passed to the subcommand's context as usual",
+    "missing": ""
+   },
+   {
+    "test": "test_help_not_blocked",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "so `--help` still works (exit code 0) even when the default map contains unknown keys",
+    "missing": ""
+   },
+   {
+    "test": "test_help_not_blocked",
+    "assertion": "\"Show this message and exit.\" in result.output",
+    "verdict": "supported",
+    "quote": "so `--help` still works (exit code 0)",
+    "missing": ""
+   },
+   {
+    "test": "test_lazy_group_does_not_load_other_commands",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "Unknown keys inside the section of a subcommand that is not invoked are therefore not reported.",
+    "missing": ""
+   },
+   {
+    "test": "test_lazy_group_does_not_load_other_commands",
+    "assertion": "result.output == \"a3\\n\"",
+    "verdict": "supported",
+    "quote": "nested subcommand maps are passed to the subcommand's context as usual",
+    "missing": ""
+   },
+   {
+    "test": "test_lazy_group_does_not_load_other_commands",
+    "assertion": "loaded == [\"a\"]",
+    "verdict": "supported",
+    "quote": "no commands are loaded with `get_command`",
+    "missing": ""
+   },
+   {
+    "test": "test_nested_unknown_key_inherited",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "A subcommand's nested map is validated only when that subcommand is actually invoked",
+    "missing": ""
+   },
+   {
+    "test": "test_nested_unknown_key_inherited",
+    "assertion": "\"Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?\" in output",
+    "verdict": "supported",
+    "quote": "Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?",
+    "missing": ""
+   },
+   {
+    "test": "test_non_mapping_subcommand_value",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "a `click.UsageError` is raised with the message",
+    "missing": ""
+   },
+   {
+    "test": "test_non_mapping_subcommand_value",
+    "assertion": "\"Error: Value for subcommand 'serve' in default map for 'cli' must be a mapping.\" in output",
+    "verdict": "supported",
+    "quote": "Value for subcommand 'serve' in default map for 'cli' must be a mapping.",
+    "missing": ""
+   },
+   {
+    "test": "test_non_mapping_uninvoked_subcommand_ignored",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "A non-mapping value for a subcommand that is not invoked is not reported.",
+    "missing": ""
+   },
+   {
+    "test": "test_non_mapping_uninvoked_subcommand_ignored",
+    "assertion": "result.output == \"ok\\n\"",
+    "verdict": "supported",
+    "quote": "A non-mapping value for a subcommand that is not invoked is not reported.",
+    "missing": ""
+   },
+   {
+    "test": "test_raises_usage_error_non_standalone",
+    "assertion": "pytest.raises(click.UsageError)",
+    "verdict": "supported",
+    "quote": "Any other key raises `click.UsageError`",
+    "missing": ""
+   },
+   {
+    "test": "test_raises_usage_error_non_standalone",
+    "assertion": "format_message() == \"Unknown key 'prot' in default map for 'cli'. Did you mean 'port'?\"",
+    "verdict": "supported",
+    "quote": "The unknown-key error message has the form `Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?`",
+    "missing": ""
+   },
+   {
+    "test": "test_resilient_parsing_skips",
+    "assertion": "ctx.strict_default_map is True",
+    "verdict": "supported",
+    "quote": "The strict check is skipped when the context uses resilient parsing",
+    "missing": ""
+   },
+   {
+    "test": "test_uninvoked_subcommand_not_validated",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "Unknown keys inside the section of a subcommand that is not invoked are therefore not reported.",
+    "missing": ""
+   },
+   {
+    "test": "test_uninvoked_subcommand_not_validated",
+    "assertion": "result.output == \"ok\\n\"",
+    "verdict": "supported",
+    "quote": "Unknown keys inside the section of a subcommand that is not invoked are therefore not reported.",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_key_with_suggestion",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "exit 2, output contains",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_key_with_suggestion",
+    "assertion": "\"Error: Unknown key 'prot' in default map for 'cli'. Did you mean 'port'?\" in output",
+    "verdict": "supported",
+    "quote": "\"Error: Unknown key 'prot' in default map for 'cli'. Did you mean 'port'?\"",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_key_without_suggestion",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "Any other key raises `click.UsageError`, which exits with code 2 in standalone mode.",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_key_without_suggestion",
+    "assertion": "\"Error: Unknown key 'zzzzzz' in default map for 'cli'.\\n\" in output",
+    "verdict": "supported",
+    "quote": "If no valid key is close enough, the message ends after the first sentence, for example `Unknown key 'zzzzzz' in default map for 'cli'.`",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_key_without_suggestion",
+    "assertion": "\"Did you mean\" not in result.output",
+    "verdict": "supported",
+    "quote": "the message ends after the first sentence",
+    "missing": ""
+   },
+   {
+    "test": "test_unset_values_ignored",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "The strict check ignores default map entries whose value is the internal `UNSET` sentinel (`click._utils.UNSET`), whatever their key.",
+    "missing": ""
+   },
+   {
+    "test": "test_unset_values_ignored",
+    "assertion": "result.output == \"localhost:80\\n\"",
+    "verdict": "supported",
+    "quote": "The strict check ignores default map entries whose value is the internal `UNSET` sentinel",
+    "missing": ""
+   },
+   {
+    "test": "test_valid_keys_applied",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "Valid keys keep working normally in strict mode.",
+    "missing": ""
+   },
+   {
+    "test": "test_valid_keys_applied",
+    "assertion": "result.output == \"h:9000\\n\"",
+    "verdict": "supported",
+    "quote": "Parameter values from the default map are applied as usual",
+    "missing": ""
+   }
+  ]
+ },
+ "cost_usd": 0.1253522,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

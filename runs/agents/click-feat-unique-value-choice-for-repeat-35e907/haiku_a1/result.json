@@ -1,0 +1,15 @@
+{
+  "task": "click-feat-unique-value-choice-for-repeat-35e907",
+  "model": "haiku",
+  "attempt": 1,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.0342,
+  "turns": 27,
+  "duration_s": 130.3,
+  "patch_bytes": 15766,
+  "status": "ok",
+  "error": "",
+  "task_hash": "85f842e89e9bafc3"
+}

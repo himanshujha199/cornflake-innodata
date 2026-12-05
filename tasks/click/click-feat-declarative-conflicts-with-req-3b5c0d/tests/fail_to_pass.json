@@ -1,0 +1,19 @@
+[
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_each_alone_ok",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_raises",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_standalone_false_raises_usage_error",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_default_does_not_trigger_conflict",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_default_map_never_triggers",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_envvar_satisfies_requires",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_envvar_triggers_conflict_with_hint",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_get_help_extra_keys",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_help_order_after_required",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_help_shows_relations",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_option_attributes",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_prompt_value_triggers_conflict",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_default_does_not_satisfy",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_missing_raises",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_satisfied",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_resilient_parsing_skips_checks",
+ "tests/test_tf_declarative-conflicts-with-requires-betw.py::test_unknown_name_raises_value_error"
+]

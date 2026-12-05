@@ -1,0 +1,15 @@
+{
+  "task": "marshmallow-feat-skip-schema-validators-only-wh-dc0c49",
+  "model": "haiku",
+  "attempt": 0,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.0472,
+  "turns": 28,
+  "duration_s": 178.2,
+  "patch_bytes": 19822,
+  "status": "ok",
+  "error": "",
+  "task_hash": "a7fe1fa795d62431"
+}

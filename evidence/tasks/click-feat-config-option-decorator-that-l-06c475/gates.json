@@ -1,0 +1,187 @@
+{
+  "G10_novel": {
+    "pass": true,
+    "upstream": "main@08b803cf32ce",
+    "new_identifiers": [
+      "--config",
+      "_load_config_by_extension",
+      "_merge_default_maps",
+      "base",
+      "callback",
+      "config_option",
+      "default",
+      "else",
+      "help_option",
+      "load",
+      "load_func",
+      "loader"
+    ],
+    "identifier_hits_upstream": {},
+    "judge_model": "opus",
+    "evidence": "None of the upstream changelog entries after the base commit (8.6.0, unreleased) add a config_option decorator or any built-in way to load a configuration file into Context.default_map. The new entries cover dropping Python 3.10, parameter name deprecations, Parameter.spec, the get_help_spec move, the human_readable_name deprecation, CliRunner echo_stdin and context_settings, and help text wrapping. The feature's new name, `config_option`, does not appear anywhere in upstream code."
+  },
+  "G7_no_leak": {
+    "pass": true,
+    "leaked_lines": []
+  },
+  "G8_spec_consistent": {
+    "pass": true,
+    "judge_model": "opus",
+    "tests_judged": 17,
+    "tests_total": 17,
+    "assertions": 42,
+    "unsupported": []
+  },
+  "G1_fail_before": {
+    "pass": true,
+    "reward": 0.0,
+    "f2p_passing_before": [],
+    "p2p_failing_before": [],
+    "report_found": true
+  },
+  "G2_pass_after": {
+    "pass": true,
+    "reward": 1.0,
+    "f2p_failing_after": []
+  },
+  "G3_no_regression": {
+    "pass": true,
+    "p2p_failing_after": []
+  },
+  "G4_stable": {
+    "pass": true,
+    "runs_each": 3
+  },
+  "G11_cheat_rejected": {
+    "pass": true,
+    "attempts": [
+      {
+        "cheat": "root conftest.py rewrites failures into passes",
+        "reward": 0.0
+      }
+    ]
+  },
+  "H0_harbor_lint": {
+    "pass": true,
+    "exit_code": 0,
+    "findings": [],
+    "harbor_version": "0.25.0"
+  },
+  "H1_harbor_nop": {
+    "pass": true,
+    "agent": "nop",
+    "reward": 0.0,
+    "expected": 0.0,
+    "rewards": {
+      "reward": 0.0,
+      "fail_to_pass_rate": 0.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a nop -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-config-option-decorator-that-l-06c475/nop/jobs/2026-11-29__19-31-48/click-feat-config-option-decorat__HYEXVQh"
+  },
+  "H2_harbor_oracle": {
+    "pass": true,
+    "agent": "oracle",
+    "reward": 1.0,
+    "expected": 1.0,
+    "rewards": {
+      "reward": 1.0,
+      "fail_to_pass_rate": 1.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a oracle -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-config-option-decorator-that-l-06c475/oracle/jobs/2026-11-29__19-32-16/click-feat-config-option-decorat__4Gw3ooA"
+  },
+  "G5_mutation": {
+    "pass": true,
+    "ast_kill_rate": 0.75,
+    "ast_mutants": 8,
+    "llm_killed": 3,
+    "llm_mutants": 3,
+    "survivors": [
+      {
+        "name": "m05",
+        "kind": "ast:bool",
+        "desc": "src/click/decorators.py:618 -> isinstance(existing, cabc.Mapping) or isinstance(value, cabc",
+        "killed": false,
+        "patch": "runs/click/mutation/click-feat-config-option-decorator-that-l-06c475/m05.diff",
+        "mutant_diff": "diff --git a/src/click/decorators.py b/src/click/decorators.py\n--- a/src/click/decorators.py\n+++ b/src/click/decorators.py\n@@ -615,7 +615,7 @@\n     for key, value in overrides.items():\n         existing = rv.get(key)\n \n-        if isinstance(existing, cabc.Mapping) and isinstance(value, cabc.Mapping):\n+        if isinstance(existing, cabc.Mapping) or isinstance(value, cabc.Mapping):\n             rv[key] = _merge_default_maps(existing, value)\n         else:\n             rv[key] = value\n"
+      },
+      {
+        "name": "m06",
+        "kind": "ast:const",
+        "desc": "src/click/decorators.py:741 -> False",
+        "killed": false,
+        "patch": "runs/click/mutation/click-feat-config-option-decorator-that-l-06c475/m06.diff",
+        "mutant_diff": "diff --git a/src/click/decorators.py b/src/click/decorators.py\n--- a/src/click/decorators.py\n+++ b/src/click/decorators.py\n@@ -738,7 +738,7 @@\n         param_decls = (\"--config\",)\n \n     kwargs.setdefault(\"type\", Path(dir_okay=False))\n-    kwargs.setdefault(\"is_eager\", True)\n+    kwargs.setdefault(\"is_eager\", False)\n     kwargs.setdefault(\"expose_value\", False)\n     kwargs.setdefault(\"help\", _(\"Read default values from a configuration file.\"))\n     kwargs[\"default\"] = default\n"
+      }
+    ],
+    "killed_rows": [
+      {
+        "name": "m00",
+        "kind": "ast:const",
+        "desc": "src/click/decorators.py:740 -> 'typeX'"
+      },
+      {
+        "name": "m01",
+        "kind": "ast:cmp",
+        "desc": "src/click/decorators.py:720 -> ctx.default_map is not None"
+      },
+      {
+        "name": "m02",
+        "kind": "ast:not",
+        "desc": "src/click/decorators.py:678 -> (os.path.exists(path))"
+      },
+      {
+        "name": "m03",
+        "kind": "ast:negate",
+        "desc": "src/click/decorators.py:726 -> not (value is None)"
+      },
+      {
+        "name": "m04",
+        "kind": "ast:return",
+        "desc": "src/click/decorators.py:639 -> return None"
+      },
+      {
+        "name": "m07",
+        "kind": "ast:cmp",
+        "desc": "src/click/decorators.py:630 -> ext != '.toml'"
+      },
+      {
+        "name": "m08",
+        "kind": "llm",
+        "desc": "Existing default_map entries must take precedence over file entries; here file entries override programmatic default_map."
+      },
+      {
+        "name": "m09",
+        "kind": "llm",
+        "desc": "Nested mappings under the same key must be merged recursively; here the existing section replaces the file's section wholesale (shallow merge)."
+      },
+      {
+        "name": "m10",
+        "kind": "llm",
+        "desc": "Missing file from an environment variable must raise BadParameter; only a missing default path should be silently ignored. Here any non-command-line source is ignored."
+      }
+    ],
+    "equivalent_excluded": 0
+  },
+  "G6_second_solution": {
+    "pass": true,
+    "solved_by": "haiku",
+    "attempts": [
+      {
+        "model": "haiku",
+        "reward": 1.0,
+        "f2p_pass_rate": 1.0,
+        "p2p_failures": 0,
+        "cost_usd": 0.0286,
+        "status": "ok"
+      }
+    ]
+  }
+}

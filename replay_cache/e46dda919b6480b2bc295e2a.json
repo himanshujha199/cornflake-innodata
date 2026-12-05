@@ -1,0 +1,68 @@
+{
+ "model": "opus",
+ "system": "You review a planned set of coding tasks for an evaluation benchmark. The tasks must be\nsubstantively different: they must differ in behaviour, rules, or interactions. Two tasks are NOT\nsubstantively different if one is a rewording, renaming or trivial variant of the other, or if they\nexercise the same mechanism with different labels. Judge every pair. Be strict.",
+ "prompt": "Planned tasks:\n\n[0] Polymorphic nested field selected by a discriminator\nSubsystem: Container & nested fields | Kind: new capability\nBehaviour: Add `fields.Polymorphic(type_field='type', schemas={...}, *, many=False, unknown=None)`. 1) `schemas` maps discriminator values to Schema classes, instances or registry names. 2) On load, reads `type_field` from the input; missing discriminator raises error 'required_type' under the field, unknown value raises 'invalid_type' listing allowed values. 3) The discriminator key is passed through to the chosen schema only if that schema declares it; otherwise it is stripped before loading so unknown=RAISE doesn't fail. 4) On dump, the schema is selected by `type_field` attribute of the object, or by an optional `type_resolver(obj)` callable; the discriminator is written into output. 5) Errors from the sub-schema propagate with valid_data. 6) `many=True` handles lists, with per-index errors. 7) partial is forwarded. 8) Non-mapping input raises 'type'.\nInterface: fields.Polymorphic(type_field='type', schemas={'cat': CatSchema, 'dog': 'DogSchema'}, many=True, type_resolver=None)\n\n[1] Alternative input keys for fields (load_aliases)\nSubsystem: Deserialization (load/unknown/partial) | Kind: new capability\nBehaviour: Add `Field(load_aliases=(...))`. 1) On load, if the primary key (data_key or name) is absent, the first alias present in input (in declared order) is used. 2) If the primary key and an alias (or two aliases) are both present, a ValidationError 'Conflicting keys: {keys}.' is stored under the primary key (message overrideable via error_messages['alias_conflict']). 3) Aliases count as known keys for `unknown=RAISE/INCLUDE`, so they are neither reported as unknown nor copied into output. 4) Field-level errors are stored under the key actually used in input. 5) Aliases have no effect on dump. 6) At schema init, an alias colliding with another load field's data_key/name or alias raises ValueError. 7) Passing a string instead of a collection raises StringNotCollectionError. 8) partial loading treats a field supplied via alias as present.\nInterface: fields.Str(data_key='username', load_aliases=('userName',))\n\n[2] Skip schema validators only when specific fields failed\nSubsystem: Processing hooks & decorators | Kind: new rule or validation\nBehaviour: Allow `validates_schema(skip_on_field_errors=...)` to accept a collection of field names in addition to bool. 1) True/False keep existing semantics. 2) With a collection, the validator is skipped iff any listed field has an error. 3) Names are attribute names and are mapped to data_key when checking the error store. 4) With many=True and pass_collection=False, the check is per item index (only items whose listed fields failed are skipped) when index_errors is on; when index_errors is off it checks globally. 5) Unknown field names raise ValueError at the first load, like @validates. 6) A plain string raises StringNotCollectionError at decoration time. 7) Nested field errors count as errors for that field.\nInterface: @validates_schema(skip_on_field_errors=('password', 'confirm'))\n\nJudge every pair (a<b).",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "pairs": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "a": {
+       "type": "integer"
+      },
+      "b": {
+       "type": "integer"
+      },
+      "substantively_different": {
+       "type": "boolean"
+      },
+      "reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a",
+      "b",
+      "substantively_different",
+      "reason"
+     ]
+    }
+   }
+  },
+  "required": [
+   "pairs"
+  ]
+ },
+ "salt": "distinct:0:0:6,3,12",
+ "output": {
+  "pairs": [
+   {
+    "a": 0,
+    "b": 1,
+    "reason": "Polymorphic picks a nested schema based on a discriminator value. load_aliases resolves which input key a scalar field is read from. They use different mechanisms (nested dispatch vs. key resolution and conflict detection).",
+    "substantively_different": true
+   },
+   {
+    "a": 0,
+    "b": 2,
+    "reason": "A new nested field type that dispatches on a discriminator is a different thing from a rule that conditionally skips schema-level validators based on which fields failed.",
+    "substantively_different": true
+   },
+   {
+    "a": 1,
+    "b": 2,
+    "reason": "Input key aliasing and unknown-key handling are different from deciding when to skip validators based on errors. Both map names to data_key and reject plain strings, but those are shared details, not the core behaviour.",
+    "substantively_different": true
+   }
+  ]
+ },
+ "cost_usd": 0.0242417,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

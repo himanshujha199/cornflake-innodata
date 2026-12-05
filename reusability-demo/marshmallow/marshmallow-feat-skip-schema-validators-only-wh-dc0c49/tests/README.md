@@ -1,0 +1,4 @@
+- `fail_to_pass.json`: new feature tests (fail on the base commit, pass with the feature)
+- `pass_to_pass.json`: existing regression tests (pass before and after)
+- `suite/`: the full test tree restored before grading; new feature tests: `suite/tests/test_tf_skip-schema-validators-only-when-specifi.py`
+- `test.sh` runs pytest and `evaluate.py` writes /logs/verifier/reward.txt and reward.json

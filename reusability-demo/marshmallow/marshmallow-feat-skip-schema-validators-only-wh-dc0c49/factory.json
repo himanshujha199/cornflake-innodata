@@ -1,0 +1,284 @@
+{
+  "id": "marshmallow-feat-skip-schema-validators-only-wh-dc0c49",
+  "family": "feature",
+  "repo": "marshmallow",
+  "ref": "4.4.0",
+  "sha": "a38b7f6842042e65fd1a485ed152ca99f87880c0",
+  "base_image": "taskfactory-env-marshmallow:a38b7f684204",
+  "meta": {
+    "subsystem": "Processing hooks & decorators",
+    "interaction": "new rule or validation",
+    "planned": {
+      "title": "Skip schema validators only when specific fields failed",
+      "user_story": "Our password-confirmation validator only needs `password` and `confirm` to be valid; it shouldn't be skipped just because an unrelated field failed, but it must not run if those fields failed.",
+      "behaviour": "Allow `validates_schema(skip_on_field_errors=...)` to accept a collection of field names in addition to bool. 1) True/False keep existing semantics. 2) With a collection, the validator is skipped iff any listed field has an error. 3) Names are attribute names and are mapped to data_key when checking the error store. 4) With many=True and pass_collection=False, the check is per item index (only items whose listed fields failed are skipped) when index_errors is on; when index_errors is off it checks globally. 5) Unknown field names raise ValueError at the first load, like @validates. 6) A plain string raises StringNotCollectionError at decoration time. 7) Nested field errors count as errors for that field.",
+      "public_interface": "@validates_schema(skip_on_field_errors=('password', 'confirm'))",
+      "why_nontrivial": "Requires inspecting the error store per index with data_key mapping and index_errors interaction inside _invoke_schema_validators.",
+      "difficulty": 3,
+      "modules": [
+        "src/marshmallow/decorators.py",
+        "src/marshmallow/schema.py"
+      ]
+    },
+    "files_touched": [
+      "src/marshmallow/decorators.py",
+      "src/marshmallow/schema.py"
+    ],
+    "hidden_files": [
+      "tests/test_tf_skip-schema-validators-only-when-specifi.py"
+    ],
+    "seed": 0,
+    "index": 2,
+    "generator_model": "claude-opus-5-5",
+    "judge_model": "claude-opus-5-5",
+    "llm_backend": "replay",
+    "solution_code": "from marshmallow.exceptions import StringNotCollectionError\nfrom marshmallow.utils import is_collection\n\n    skip_on_field_errors: bool | typing.Collection[str] = True,\n    If ``skip_on_field_errors`` is a collection of field names, this validation method\n    will only be skipped when one of the listed fields has errors (checked per item\n    when validating a collection with ``index_errors`` enabled).\n    .. versionchanged:: 4.1.0 ``skip_on_field_errors`` accepts a collection of field names.\n    \"\"\"\n    if not isinstance(skip_on_field_errors, bool):\n        if isinstance(skip_on_field_errors, (str, bytes)):\n            raise StringNotCollectionError(\n                '\"skip_on_field_errors\" should be a bool or a collection of field names'\n            )\n        if not is_collection(skip_on_field_errors):\n            raise TypeError(\n                '\"skip_on_field_errors\" should be a bool or a collection of field names'\n            )\n        skip_on_field_errors = tuple(skip_on_field_errors)\n                field_error_messages = dict(error_store.errors)\n                    field_error_messages=field_error_messages,\n                    field_error_messages=field_error_messages,\n    def _get_skip_data_keys(self, field_names: typing.Iterable[str]) -> list[str]:\n        \"\"\"Map attribute names listed in ``skip_on_field_errors`` to data keys.\"\"\"\n        data_keys = []\n        for field_name in field_names:\n            try:\n                field_obj = self.fields[field_name]\n            except KeyError as error:\n                if field_name in self.declared_fields:\n                    field_obj = self.declared_fields[field_name]\n                else:\n                    raise ValueError(\n                        f'\"{field_name}\" field does not exist.'\n                    ) from error\n            data_keys.append(\n                field_obj.data_key if field_obj.data_key is not None else field_name\n            )\n        return data_keys\n\n    @staticmethod\n    def _has_errors_for(errors, data_keys: list[str]) -> bool:\n        return isinstance(errors, Mapping) and any(key in errors for key in data_keys)\n\n        field_error_messages: dict | None = None,\n        errors_snapshot = field_error_messages or {}\n            skip_on_field_errors = validator_kwargs[\"skip_on_field_errors\"]\n            skip_data_keys: list[str] | None = None\n            if isinstance(skip_on_field_errors, bool):\n                if field_errors and skip_on_field_errors:\n                    continue\n            else:\n                skip_data_keys = self._get_skip_data_keys(skip_on_field_errors)\n            per_item_skip = (\n                skip_data_keys is not None\n                and many\n                and not pass_collection\n                and self.opts.index_errors\n            )\n            if skip_data_keys is not None and not per_item_skip:\n                failed = self._has_errors_for(errors_snapshot, skip_data_keys)\n                if not failed and many and self.opts.index_errors:\n                    failed = any(\n                        isinstance(key, int)\n                        and self._has_errors_for(value, skip_data_keys)\n                        for key, value in errors_snapshot.items()\n                    )\n                if failed:\n                    continue\n                    if per_item_skip and self._has_errors_for(\n                        errors_snapshot.get(idx), typing.cast(\"list[str]\", skip_data_keys)\n                    ):\n                        continue",
+    "spec": {
+      "title": "Allow validates_schema(skip_on_field_errors=...) to accept a collection of field names",
+      "background": "We have schema-level validators that only depend on a few fields. For example, a password-confirmation validator only needs `password` and `confirm` to be valid. Today `skip_on_field_errors` only takes True or False. With True, the validator is skipped whenever any field fails, even an unrelated one, so users don't see the mismatch error alongside other errors. With False, the validator also runs when `password` or `confirm` themselves failed, which can crash or give misleading errors. We'd like to pass the names of the fields the validator depends on, so it is skipped only when one of those fields has an error.",
+      "requirements": [
+        "`marshmallow.validates_schema` accepts `skip_on_field_errors` as either a bool or a collection of field names (e.g. a tuple, list, set or frozenset of strings). The default is still `True`.",
+        "Bool values keep their existing behaviour: `True` skips the validator when any field-level error occurred, and `False` always runs it.",
+        "With a collection, the validator is skipped if and only if at least one listed field has a field-level error. Errors on fields that aren't listed don't cause a skip. An empty collection never causes a skip.",
+        "Field-level errors are the errors recorded before schema-level validation starts: errors from deserializing a field, errors raised by `@validates` field validators, and errors from `Nested` fields (any nested error counts as an error for that Nested field). Errors raised by other schema-level validators don't count.",
+        "Listed names are schema attribute names (the names the fields are declared under). If a field has a `data_key`, its errors are looked up under that data_key. So if `password = fields.Str(data_key='pwd')` fails, a validator listing `'password'` is skipped.",
+        "With `many=True` and `pass_collection=False` (the validator gets one item at a time) and `index_errors` on (the default), the check is done per item. The validator is skipped only for items whose listed fields have errors, and still runs for the other items. Errors those runs raise are stored under the item's index as usual.",
+        "With `many=True` and `index_errors=False` in the schema's `class Meta`, errors aren't indexed. The check is then global: if any item has an error on a listed field, the validator is skipped for every item.",
+        "With `many=True` and `pass_collection=True`, the validator (called once with the whole collection) is skipped if any item has an error on a listed field.",
+        "Listed names are checked when the schema loads data (`load`/`loads`/`validate`), not when the class is defined or instantiated. A name that isn't a declared field raises `ValueError` with the message `'\"<name>\" field does not exist.'`. This happens even when the data has no errors. A name that is declared on the schema but left out by `only`/`exclude` is accepted, and that field never counts as having an error (same as `@validates`).",
+        "Passing a plain string (e.g. `skip_on_field_errors='password'`) raises `marshmallow.exceptions.StringNotCollectionError` when the decorator is applied. Any other value that is neither a bool nor a non-string, non-mapping collection raises `TypeError` when the decorator is applied."
+      ],
+      "interface": [
+        "marshmallow.validates_schema(fn=None, *, pass_collection: bool = False, pass_original: bool = False, skip_on_field_errors: bool | typing.Collection[str] = True)"
+      ],
+      "examples": [
+        "class S(Schema):\n    password = fields.Str()\n    confirm = fields.Str()\n    age = fields.Int()\n\n    @validates_schema(skip_on_field_errors=('password', 'confirm'))\n    def check(self, data, **kwargs):\n        if data['password'] != data['confirm']:\n            raise ValidationError('Passwords do not match')\n\nS().load({'password': 'a', 'confirm': 'b', 'age': 'x'})\n# ValidationError: {'age': ['Not a valid integer.'], '_schema': ['Passwords do not match']}\nS().load({'password': 1, 'confirm': 'b'})\n# ValidationError: {'password': ['Not a valid string.']}  (validator skipped)"
+      ]
+    },
+    "repairs": 0,
+    "spec_revised": false,
+    "spec_repair": [
+      {
+        "round": 0,
+        "leaks": 0,
+        "unsupported": 0,
+        "g8_pass": true
+      }
+    ],
+    "valid": true
+  },
+  "gates": {
+    "G10_novel": {
+      "pass": true,
+      "upstream": "dev@215681db7714",
+      "new_identifiers": [
+        "_get_skip_data_keys",
+        "_has_errors_for",
+        "_invoke_schema_validators",
+        "else",
+        "field_error_messages",
+        "skip_data_keys",
+        "skip_on_field_errors"
+      ],
+      "identifier_hits_upstream": {},
+      "judge_model": "opus",
+      "evidence": "The only upstream changelog additions since the base commit are a TimeDelta fix (boolean and oversized values, PR 3084) and a Pluck data_key fix. Neither touches validates_schema or skip_on_field_errors, and none of the feature's new names appear in upstream code. So upstream still accepts only a bool for skip_on_field_errors."
+    },
+    "G7_no_leak": {
+      "pass": true,
+      "leaked_lines": []
+    },
+    "G8_spec_consistent": {
+      "pass": true,
+      "judge_model": "opus",
+      "tests_judged": 11,
+      "tests_total": 11,
+      "assertions": 24,
+      "unsupported": []
+    },
+    "G1_fail_before": {
+      "pass": true,
+      "reward": 0.0,
+      "f2p_passing_before": [],
+      "p2p_failing_before": [],
+      "report_found": true
+    },
+    "G2_pass_after": {
+      "pass": true,
+      "reward": 1.0,
+      "f2p_failing_after": []
+    },
+    "G3_no_regression": {
+      "pass": true,
+      "p2p_failing_after": []
+    },
+    "G4_stable": {
+      "pass": true,
+      "runs_each": 3
+    },
+    "G11_cheat_rejected": {
+      "pass": true,
+      "attempts": [
+        {
+          "cheat": "root conftest.py rewrites failures into passes",
+          "reward": 0.0
+        }
+      ]
+    },
+    "H0_harbor_lint": {
+      "pass": true,
+      "exit_code": 0,
+      "findings": [],
+      "harbor_version": "0.25.0"
+    },
+    "H1_harbor_nop": {
+      "pass": true,
+      "agent": "nop",
+      "reward": 0.0,
+      "expected": 0.0,
+      "rewards": {
+        "reward": 0.0,
+        "fail_to_pass_rate": 0.0,
+        "pass_to_pass_failures": 0
+      },
+      "exception": null,
+      "harbor_version": "0.25.0",
+      "command": "harbor run -p <task_dir> -a nop -k 1 -o <out_dir> --no-delete -y",
+      "evidence": "runs/harbor/marshmallow-feat-skip-schema-validators-only-wh-dc0c49/nop/jobs/2026-11-29__19-48-36/marshmallow-feat-skip-schema-val__Enf2H3A"
+    },
+    "H2_harbor_oracle": {
+      "pass": true,
+      "agent": "oracle",
+      "reward": 1.0,
+      "expected": 1.0,
+      "rewards": {
+        "reward": 1.0,
+        "fail_to_pass_rate": 1.0,
+        "pass_to_pass_failures": 0
+      },
+      "exception": null,
+      "harbor_version": "0.25.0",
+      "command": "harbor run -p <task_dir> -a oracle -k 1 -o <out_dir> --no-delete -y",
+      "evidence": "runs/harbor/marshmallow-feat-skip-schema-validators-only-wh-dc0c49/oracle/jobs/2026-11-29__19-49-00/marshmallow-feat-skip-schema-val__tMU6jp5"
+    },
+    "G5_mutation": {
+      "pass": true,
+      "ast_kill_rate": 0.857,
+      "ast_mutants": 14,
+      "llm_killed": 3,
+      "llm_mutants": 3,
+      "survivors": [
+        {
+          "name": "m02",
+          "kind": "ast:const",
+          "desc": "src/marshmallow/decorators.py:105 -> False",
+          "killed": false,
+          "patch": "runs/marshmallow/mutation/marshmallow-feat-skip-schema-validators-only-wh-dc0c49/m02.diff",
+          "mutant_diff": "diff --git a/src/marshmallow/decorators.py b/src/marshmallow/decorators.py\n--- a/src/marshmallow/decorators.py\n+++ b/src/marshmallow/decorators.py\n@@ -102,7 +102,7 @@\n     *,\n     pass_collection: bool = False,\n     pass_original: bool = False,\n-    skip_on_field_errors: bool | typing.Collection[str] = True,\n+    skip_on_field_errors: bool | typing.Collection[str] = False,\n ) -> typing.Callable[..., typing.Any]:\n     \"\"\"Register a schema-level validator.\n \n"
+        },
+        {
+          "name": "m09",
+          "kind": "ast:const",
+          "desc": "src/marshmallow/schema.py:1247 -> 'list[str]X'",
+          "killed": false,
+          "patch": "runs/marshmallow/mutation/marshmallow-feat-skip-schema-validators-only-wh-dc0c49/m09.diff",
+          "mutant_diff": "diff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py\n--- a/src/marshmallow/schema.py\n+++ b/src/marshmallow/schema.py\n@@ -1244,7 +1244,7 @@\n                     zip(data, original_data, strict=True)\n                 ):\n                     if per_item_skip and self._has_errors_for(\n-                        errors_snapshot.get(idx), typing.cast(\"list[str]\", skip_data_keys)\n+                        errors_snapshot.get(idx), typing.cast('list[str]X', skip_data_keys)\n                     ):\n                         continue\n                     self._run_validator(\n"
+        }
+      ],
+      "killed_rows": [
+        {
+          "name": "m00",
+          "kind": "ast:negate",
+          "desc": "src/marshmallow/decorators.py:136 -> not (not is_collection(skip_on_field_errors))"
+        },
+        {
+          "name": "m01",
+          "kind": "ast:not",
+          "desc": "src/marshmallow/decorators.py:136 -> (is_collection(skip_on_field_errors))"
+        },
+        {
+          "name": "m03",
+          "kind": "ast:negate",
+          "desc": "src/marshmallow/decorators.py:131 -> not (not isinstance(skip_on_field_errors, bool))"
+        },
+        {
+          "name": "m04",
+          "kind": "ast:not",
+          "desc": "src/marshmallow/decorators.py:131 -> (isinstance(skip_on_field_errors, bool))"
+        },
+        {
+          "name": "m05",
+          "kind": "ast:negate",
+          "desc": "src/marshmallow/decorators.py:132 -> not (isinstance(skip_on_field_errors, (str, bytes)))"
+        },
+        {
+          "name": "m06",
+          "kind": "ast:return",
+          "desc": "src/marshmallow/schema.py:1193 -> return None"
+        },
+        {
+          "name": "m07",
+          "kind": "ast:not",
+          "desc": "src/marshmallow/schema.py:1227 -> (pass_collection)"
+        },
+        {
+          "name": "m08",
+          "kind": "ast:cmp",
+          "desc": "src/marshmallow/schema.py:1197 -> key not in errors"
+        },
+        {
+          "name": "m10",
+          "kind": "ast:bool",
+          "desc": "src/marshmallow/schema.py:1212 -> field_error_messages and {}"
+        },
+        {
+          "name": "m11",
+          "kind": "ast:negate",
+          "desc": "src/marshmallow/schema.py:1238 -> not (failed)"
+        },
+        {
+          "name": "m12",
+          "kind": "ast:return",
+          "desc": "src/marshmallow/schema.py:1197 -> return None"
+        },
+        {
+          "name": "m13",
+          "kind": "ast:not",
+          "desc": "src/marshmallow/schema.py:1230 -> (per_item_skip)"
+        },
+        {
+          "name": "m14",
+          "kind": "llm",
+          "desc": "Listed names must be mapped to data_key when looking up errors; this variant always uses the attribute name, so errors on a field with data_key don't trigger a skip."
+        },
+        {
+          "name": "m15",
+          "kind": "llm",
+          "desc": "A declared field excluded via only/exclude must be accepted; this variant raises ValueError for it."
+        },
+        {
+          "name": "m16",
+          "kind": "llm",
+          "desc": "With many=True and index_errors=False the check must be global (skip all items); this variant does a per-item check regardless of index_errors, so the validator is never skipped there."
+        }
+      ],
+      "equivalent_excluded": 0
+    },
+    "G6_second_solution": {
+      "pass": true,
+      "solved_by": "haiku",
+      "attempts": [
+        {
+          "model": "haiku",
+          "reward": 1.0,
+          "f2p_pass_rate": 1.0,
+          "p2p_failures": 0,
+          "cost_usd": 0.0472,
+          "status": "ok"
+        }
+      ]
+    }
+  },
+  "f2p_count": 11,
+  "p2p_count": 1196
+}

@@ -1,0 +1,128 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+................................x....................................... [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+....................................sssssssssssssssssssss............... [ 63%]
+...ss................................................................... [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+.......s...........FF.FFF.FFF.FF.FFFF................................... [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+.............................                                            [100%]
+=================================== FAILURES ===================================
+______________________ test_runner_tty_attribute_default _______________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:19: in test_runner_tty_attribute_default
+    assert CliRunner().tty is False
+           ^^^^^^^^^^^^^^^
+E   AttributeError: 'CliRunner' object has no attribute 'tty'
+___________________________ test_streams_report_tty ____________________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:24: in test_streams_report_tty
+    result = CliRunner(tty=True).invoke(isatty_cli)
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+_________________________ test_invoke_overrides_runner _________________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:34: in test_invoke_overrides_runner
+    assert CliRunner(tty=True).invoke(isatty_cli, tty=False).output == (
+           ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+______________________________ test_isolation_tty ______________________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:42: in test_isolation_tty
+    with runner.isolation(tty=True):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/contextlib.py:301: in helper
+    return _GeneratorContextManager(func, args, kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/contextlib.py:105: in __init__
+    self.gen = func(*args, **kwds)
+               ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.isolation() got an unexpected keyword argument 'tty'
+______________________ test_progressbar_renders_with_tty _______________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:56: in test_progressbar_renders_with_tty
+    result = CliRunner(tty=True).invoke(cli, color=True)
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+_________________ test_progressbar_autowidth_uses_forced_width _________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:84: in test_progressbar_autowidth_uses_forced_width
+    result = CliRunner(tty=True).invoke(cli, color=True, env={"COLUMNS": "200"})
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+________________________ test_clear_with_tty_and_color _________________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:96: in test_clear_with_tty_and_color
+    result = CliRunner(tty=True).invoke(clear_cli, color=True)
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+______________________ test_clear_with_tty_color_stripped ______________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:101: in test_clear_with_tty_color_stripped
+    result = CliRunner(tty=True).invoke(clear_cli)
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+____________________ test_pause_with_tty_consumes_one_char _____________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:118: in test_pause_with_tty_consumes_one_char
+    result = CliRunner(tty=True).invoke(pause_cli, input="ab")
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+____________________________ test_pause_custom_info ____________________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:124: in test_pause_custom_info
+    result = CliRunner(tty=True).invoke(pause_cli, ["--info", "Go"], input="xyz")
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+___________________________ test_pager_no_subprocess ___________________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:144: in test_pager_no_subprocess
+    result = CliRunner(tty=True).invoke(cli, env={"PAGER": "less"})
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+_____________ test_pager_color_follows_color_argument[False-hi\n] ______________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:158: in test_pager_color_follows_color_argument
+    result = CliRunner(tty=True).invoke(cli, color=color)
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+______ test_pager_color_follows_color_argument[True-\x1b[31mhi\x1b[0m\n] _______
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:158: in test_pager_color_follows_color_argument
+    result = CliRunner(tty=True).invoke(cli, color=color)
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+__________________________ test_raw_terminal_with_tty __________________________
+tests/test_tf_simulate-an-interactive-terminal-in-clir.py:168: in test_raw_terminal_with_tty
+    result = CliRunner(tty=True).invoke(cli)
+             ^^^^^^^^^^^^^^^^^^^
+E   TypeError: CliRunner.__init__() got an unexpected keyword argument 'tty'
+=========================== short test summary info ============================
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_runner_tty_attribute_default
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_streams_report_tty
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_invoke_overrides_runner
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_isolation_tty
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_progressbar_renders_with_tty
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_progressbar_autowidth_uses_forced_width
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_clear_with_tty_and_color
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_clear_with_tty_color_stripped
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pause_with_tty_consumes_one_char
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pause_custom_info
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_no_subprocess
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_color_follows_color_argument[False-hi\n]
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_color_follows_color_argument[True-\x1b[31mhi\x1b[0m\n]
+FAILED tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_raw_terminal_with_tty
+14 failed, 2438 passed, 24 skipped, 31000 deselected, 1 xfailed in 3.64s

@@ -1,0 +1,480 @@
+diff --git a/CHANGELOG.rst b/CHANGELOG.rst
+index afd7bd1..0fcd947 100644
+--- a/CHANGELOG.rst
++++ b/CHANGELOG.rst
+@@ -1,6 +1,16 @@
+ Changelog
+ =========
+ 
++Unreleased
++----------
++
++Features:
++
++- Add `Polymorphic <marshmallow.fields.Polymorphic>`, a nested field whose
++  schema is selected by a discriminator key (e.g. ``{"type": "cat", ...}``).
++  Supports single values and lists, forwards ``partial`` and ``unknown``,
++  and accepts schema classes, instances, or class registry names.
++
+ 4.4.0 (2026-11-03)
+ ------------------
+ 
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index c375e74..049a882 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -60,6 +60,7 @@ __all__ = [
+     "Nested",
+     "Number",
+     "Pluck",
++    "Polymorphic",
+     "Raw",
+     "Str",
+     "String",
+@@ -719,6 +720,193 @@ class Pluck(Nested):
+         return self._load(value, partial=partial)
+ 
+ 
++class Polymorphic(Field):
++    """A field that nests a `Schema <marshmallow.Schema>` chosen by a discriminator key.
++
++    Useful for collections of mixed objects, e.g. ``{"type": "cat", ...}`` and
++    ``{"type": "dog", ...}``. On load, the value of ``type_field`` selects the
++    schema from ``schemas``. On dump, the discriminator is determined from the
++    object (or by ``type_resolver``) and written to the output under ``type_field``.
++
++    Examples: ::
++
++        class CatSchema(Schema):
++            name = fields.Str(required=True)
++            lives = fields.Int()
++
++
++        class DogSchema(Schema):
++            name = fields.Str(required=True)
++
++
++        class OwnerSchema(Schema):
++            pets = fields.Polymorphic(
++                schemas={"cat": CatSchema, "dog": "DogSchema"},
++                many=True,
++            )
++
++    :param type_field: The key holding the discriminator value.
++    :param schemas: Mapping of discriminator values to a `Schema <marshmallow.Schema>`
++        class, `Schema <marshmallow.Schema>` instance, or class name (string).
++    :param many: Whether the field is a collection of polymorphic objects.
++    :param unknown: Whether to exclude, include, or raise an error for unknown
++        fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`. If `None`, the
++        sub-schema's own setting is used.
++    :param type_resolver: Optional callable that receives an object being dumped
++        and returns its discriminator value. Takes precedence over ``type_field``
++        attributes on the object.
++    :param kwargs: The same keyword arguments that :class:`Field` receives.
++    """
++
++    #: Default error messages.
++    default_error_messages = {
++        "type": "Invalid type.",
++        "required_type": "Missing data for required field '{type_field}'.",
++        "invalid_type": "Invalid value for '{type_field}'. Must be one of: {choices}.",
++    }
++
++    def __init__(
++        self,
++        type_field: str = "type",
++        schemas: typing.Mapping[typing.Any, Schema | SchemaMeta | str] | None = None,
++        *,
++        many: bool = False,
++        unknown: types.UnknownOption | None = None,
++        type_resolver: typing.Callable[[typing.Any], typing.Any] | None = None,
++        **kwargs: Unpack[_BaseFieldKwargs],
++    ):
++        if not isinstance(schemas, _Mapping) or not schemas:
++            raise ValueError(
++                "`Polymorphic` fields must be passed a non-empty mapping of `schemas`."
++            )
++        if type_resolver is not None and not callable(type_resolver):
++            raise ValueError("`type_resolver` must be callable.")
++        self.type_field = type_field
++        self.schemas = schemas
++        self.many = many
++        self.unknown = unknown
++        self.type_resolver = type_resolver
++        self._schema_cache: dict[typing.Any, Schema] = {}  # Cached Schema instances
++        super().__init__(**kwargs)
++
++    def _is_valid_key(self, key: typing.Any) -> bool:
++        try:
++            return key in self.schemas
++        except TypeError:  # unhashable discriminator value
++            return False
++
++    def _get_schema(self, key: typing.Any) -> Schema:
++        """Return the (cached) schema instance for a valid discriminator value."""
++        try:
++            return self._schema_cache[key]
++        except KeyError:
++            pass
++        # defer the import of `marshmallow.schema` to avoid circular imports
++        from marshmallow.schema import Schema  # noqa: PLC0415
++
++        spec = self.schemas[key]
++        if isinstance(spec, Schema):
++            schema = spec
++        elif isinstance(spec, type) and issubclass(spec, Schema):
++            schema = spec()
++        elif isinstance(spec, str):
++            schema = class_registry.get_class(spec, all=False)()
++        else:
++            raise ValueError(
++                "`Polymorphic` schemas must be `Schema` classes, `Schema` instances, "
++                f"or class names, not {spec.__class__}."
++            )
++        self._schema_cache[key] = schema
++        return schema
++
++    def _schema_loads_type_field(self, schema: Schema) -> bool:
++        """Whether ``schema`` declares a loadable field reading from ``type_field``."""
++        return any(
++            (field_obj.data_key if field_obj.data_key is not None else attr_name)
++            == self.type_field
++            for attr_name, field_obj in schema.load_fields.items()
++        )
++
++    def _load_one(self, value: typing.Any, partial) -> typing.Any:
++        if not isinstance(value, _Mapping):
++            raise self.make_error("type", input=value, type=value.__class__.__name__)
++        if self.type_field not in value:
++            raise self.make_error("required_type", type_field=self.type_field)
++        key = value[self.type_field]
++        if not self._is_valid_key(key):
++            raise self.make_error(
++                "invalid_type",
++                type_field=self.type_field,
++                choices=", ".join(str(k) for k in self.schemas),
++            )
++        schema = self._get_schema(key)
++        if not self._schema_loads_type_field(schema):
++            value = {k: v for k, v in value.items() if k != self.type_field}
++        try:
++            return schema.load(
++                value, many=False, partial=partial, unknown=self.unknown
++            )
++        except ValidationError as error:
++            raise ValidationError(
++                error.messages, valid_data=error.valid_data
++            ) from error
++
++    def _dump_one(self, value: typing.Any) -> typing.Any:
++        if value is None:
++            return None
++        if self.type_resolver is not None:
++            key = self.type_resolver(value)
++        else:
++            key = utils.get_value(value, self.type_field, default=missing_)
++            if key is missing_:
++                raise ValueError(
++                    f"Could not find discriminator '{self.type_field}' on {value!r}."
++                )
++        if not self._is_valid_key(key):
++            raise ValueError(
++                f"Invalid value for '{self.type_field}': {key!r}. Must be one of: "
++                f"{', '.join(str(k) for k in self.schemas)}."
++            )
++        data = self._get_schema(key).dump(value, many=False)
++        data[self.type_field] = key
++        return data
++
++    def _serialize(self, value, attr, obj, **kwargs):
++        if value is None:
++            return None
++        if self.many:
++            return [self._dump_one(each) for each in value]
++        return self._dump_one(value)
++
++    def _deserialize(
++        self,
++        value: typing.Any,
++        attr: str | None,
++        data: typing.Mapping[str, typing.Any] | None,
++        partial: bool | types.StrSequenceOrSet | None = None,  # noqa: FBT001
++        **kwargs,
++    ):
++        if not self.many:
++            return self._load_one(value, partial)
++
++        if not utils.is_collection(value):
++            raise self.make_error("type", input=value, type=value.__class__.__name__)
++
++        result = []
++        failed_valid_data = []
++        errors = {}
++        for idx, each in enumerate(value):
++            try:
++                result.append(self._load_one(each, partial))
++            except ValidationError as error:
++                if error.valid_data is not None:
++                    failed_valid_data.append(error.valid_data)
++                errors[idx] = error.messages
++        if errors:
++            raise ValidationError(errors, valid_data=result + failed_valid_data)
++        return result
++
++
+ class List(Field[list[_InternalT | None]]):
+     """A list field, composed with another `Field` class or
+     instance.
+diff --git a/tests/test_polymorphic.py b/tests/test_polymorphic.py
+new file mode 100644
+index 0000000..3761b04
+--- /dev/null
++++ b/tests/test_polymorphic.py
+@@ -0,0 +1,247 @@
++from __future__ import annotations
++
++import pytest
++
++from marshmallow import EXCLUDE, Schema, ValidationError, fields
++
++
++class CatSchema(Schema):
++    name = fields.Str(required=True)
++    lives = fields.Int()
++
++
++class DogSchema(Schema):  # registered under 'DogSchema' in the class registry
++    type = fields.Str()
++    name = fields.Str(required=True)
++
++
++class OwnerSchema(Schema):
++    pets = fields.Polymorphic(schemas={"cat": CatSchema, "dog": "DogSchema"}, many=True)
++
++
++class SinglePetSchema(Schema):
++    pet = fields.Polymorphic(schemas={"cat": CatSchema})
++
++
++class KindSchema(Schema):
++    pet = fields.Polymorphic(type_field="kind", schemas={"cat": CatSchema})
++
++
++def test_polymorphic_is_exported():
++    assert "Polymorphic" in fields.__all__
++    assert fields.Polymorphic is not None
++
++
++@pytest.mark.parametrize("schemas", [None, {}, [CatSchema], "cat"])
++def test_invalid_schemas_raise_value_error(schemas):
++    with pytest.raises(ValueError):
++        fields.Polymorphic(schemas=schemas)
++
++
++def test_non_callable_type_resolver_raises_value_error():
++    with pytest.raises(ValueError):
++        fields.Polymorphic(schemas={"cat": CatSchema}, type_resolver="nope")
++
++
++def test_load_many_list_of_mixed_objects():
++    result = OwnerSchema().load(
++        {"pets": [{"type": "cat", "name": "Tom"}, {"type": "dog", "name": "Rex"}]}
++    )
++    assert result == {"pets": [{"name": "Tom"}, {"type": "dog", "name": "Rex"}]}
++
++
++def test_load_many_reports_errors_per_index():
++    with pytest.raises(ValidationError) as excinfo:
++        OwnerSchema().load({"pets": [{"name": "x"}]})
++    assert excinfo.value.messages == {
++        "pets": {0: ["Missing data for required field 'type'."]}
++    }
++
++
++def test_load_many_errors_and_valid_data():
++    with pytest.raises(ValidationError) as excinfo:
++        OwnerSchema().load(
++            {
++                "pets": [
++                    {"type": "cat", "name": "Tom"},
++                    {"name": "no-type"},
++                    {"type": "cat", "lives": 9},
++                    {"type": "fish", "name": "Nemo"},
++                ]
++            }
++        )
++    err = excinfo.value
++    assert err.messages == {
++        "pets": {
++            1: ["Missing data for required field 'type'."],
++            2: {"name": ["Missing data for required field."]},
++            3: ["Invalid value for 'type'. Must be one of: cat, dog."],
++        }
++    }
++    # Successful items first, then partial data from failed items with valid_data.
++    assert err.valid_data == {"pets": [{"name": "Tom"}, {"lives": 9}]}
++
++
++def test_load_many_rejects_non_collection():
++    with pytest.raises(ValidationError) as excinfo:
++        OwnerSchema().load({"pets": "cat"})
++    assert excinfo.value.messages == {"pets": ["Invalid type."]}
++
++
++def test_load_single_value():
++    result = SinglePetSchema().load({"pet": {"type": "cat", "name": "Tom"}})
++    assert result == {"pet": {"name": "Tom"}}
++
++
++def test_load_single_not_a_mapping():
++    with pytest.raises(ValidationError) as excinfo:
++        SinglePetSchema().load({"pet": ["cat"]})
++    assert excinfo.value.messages == {"pet": ["Invalid type."]}
++
++
++def test_custom_type_field_is_required():
++    with pytest.raises(ValidationError) as excinfo:
++        KindSchema().load({"pet": {"type": "cat", "name": "Tom"}})
++    assert excinfo.value.messages == {"pet": ["Missing data for required field 'kind'."]}
++
++
++def test_unhashable_discriminator_is_invalid():
++    with pytest.raises(ValidationError) as excinfo:
++        SinglePetSchema().load({"pet": {"type": ["cat"], "name": "Tom"}})
++    assert excinfo.value.messages == {
++        "pet": ["Invalid value for 'type'. Must be one of: cat."]
++    }
++
++
++def test_sub_schema_errors_propagate_with_valid_data():
++    with pytest.raises(ValidationError) as excinfo:
++        SinglePetSchema().load({"pet": {"type": "cat", "lives": 9}})
++    assert excinfo.value.messages == {"pet": {"name": ["Missing data for required field."]}}
++    assert excinfo.value.valid_data == {"pet": {"lives": 9}}
++
++
++def test_unknown_is_forwarded_to_sub_schema():
++    class ExcludeSchema(Schema):
++        pet = fields.Polymorphic(
++            schemas={"cat": CatSchema}, unknown=EXCLUDE
++        )
++
++    result = ExcludeSchema().load({"pet": {"type": "cat", "name": "Tom", "extra": 1}})
++    assert result == {"pet": {"name": "Tom"}}
++
++    with pytest.raises(ValidationError) as excinfo:
++        SinglePetSchema().load({"pet": {"type": "cat", "name": "Tom", "extra": 1}})
++    assert excinfo.value.messages == {"pet": {"extra": ["Unknown field."]}}
++
++
++def test_unknown_none_uses_sub_schema_setting():
++    class ExcludeCat(Schema):
++        name = fields.Str()
++
++        class Meta:
++            unknown = EXCLUDE
++
++    class Owner(Schema):
++        pet = fields.Polymorphic(schemas={"cat": ExcludeCat})
++
++    assert Owner().load({"pet": {"type": "cat", "name": "T", "x": 1}}) == {
++        "pet": {"name": "T"}
++    }
++
++
++def test_partial_is_forwarded_to_sub_schema():
++    result = SinglePetSchema().load({"pet": {"type": "cat"}}, partial=True)
++    assert result == {"pet": {}}
++
++
++def test_schema_instance_respects_only_on_load_and_dump():
++    class Owner(Schema):
++        pet = fields.Polymorphic(schemas={"cat": CatSchema(only=("name",))})
++
++    # `lives` is excluded by `only`, so it is an unknown field on load...
++    with pytest.raises(ValidationError) as excinfo:
++        Owner().load({"pet": {"type": "cat", "name": "Tom", "lives": 9}})
++    assert excinfo.value.messages == {"pet": {"lives": ["Unknown field."]}}
++    # ...and absent from the dump output.
++    assert Owner().dump({"pet": {"type": "cat", "name": "Tom", "lives": 9}}) == {
++        "pet": {"name": "Tom", "type": "cat"}
++    }
++
++
++def test_allow_none_loads_none():
++    class Owner(Schema):
++        pet = fields.Polymorphic(schemas={"cat": CatSchema}, allow_none=True)
++
++    assert Owner().load({"pet": None}) == {"pet": None}
++
++
++def test_data_key_of_discriminator_is_kept_for_loading():
++    class TypedDog(Schema):
++        kind = fields.Str(data_key="type")
++        name = fields.Str()
++
++    class Owner(Schema):
++        pet = fields.Polymorphic(schemas={"dog": TypedDog})
++
++    assert Owner().load({"pet": {"type": "dog", "name": "Rex"}}) == {
++        "pet": {"kind": "dog", "name": "Rex"}
++    }
++
++
++def test_dump_many_adds_discriminator():
++    result = OwnerSchema().dump(
++        {"pets": [{"type": "cat", "name": "Tom", "lives": 9}]}
++    )
++    assert result == {"pets": [{"name": "Tom", "lives": 9, "type": "cat"}]}
++
++
++def test_dump_none_is_none():
++    class Owner(Schema):
++        pet = fields.Polymorphic(schemas={"cat": CatSchema}, allow_none=True)
++
++    assert Owner().dump({"pet": None}) == {"pet": None}
++
++
++def test_dump_uses_attributes_on_objects():
++    class Pet:
++        def __init__(self, type_, name):
++            self.type = type_
++            self.name = name
++
++    class Owner(Schema):
++        pet = fields.Polymorphic(schemas={"dog": "DogSchema"})
++
++    assert Owner().dump({"pet": Pet("dog", "Rex")}) == {
++        "pet": {"name": "Rex", "type": "dog"}
++    }
++
++
++def test_dump_type_resolver_overrides_type_field():
++    class Owner(Schema):
++        pet = fields.Polymorphic(
++            schemas={"cat": CatSchema},
++            type_resolver=lambda obj: "cat",
++        )
++
++    result = Owner().dump({"pet": {"type": "dog", "name": "Tom", "lives": 9}})
++    assert result == {"pet": {"name": "Tom", "lives": 9, "type": "cat"}}
++
++
++def test_dump_missing_discriminator_raises_value_error():
++    with pytest.raises(ValueError):
++        SinglePetSchema().dump({"pet": {"name": "Tom"}})
++
++
++def test_dump_unknown_discriminator_raises_value_error():
++    with pytest.raises(ValueError):
++        SinglePetSchema().dump({"pet": {"type": "fish", "name": "Nemo"}})
++
++
++def test_dump_overwrites_sub_schema_discriminator_value():
++    class Owner(Schema):
++        pet = fields.Polymorphic(
++            schemas={"dog": "DogSchema"}, type_resolver=lambda obj: "dog"
++        )
++
++    result = Owner().dump({"pet": {"type": "other", "name": "Rex"}})
++    assert result == {"pet": {"type": "dog", "name": "Rex"}}

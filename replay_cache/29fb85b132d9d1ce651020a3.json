@@ -1,0 +1,95 @@
+{
+ "model": "opus",
+ "system": "You create realistic WRONG implementations to test the strength of a test suite.\nGiven a task spec and the correct solution, produce subtly incorrect variants a competent but careless\nengineer might write: off-by-one, a missed edge case from the spec, wrong default, wrong boundary,\nwrong ordering, wrong exception type. Each variant must violate the spec, still be valid Python, and\nlook plausible. Express each as search/replace edits on the solved code (\"search\" must be an exact,\nunique snippet of the solved file).",
+ "prompt": "## Task spec\n# Add click.config_option decorator that loads a configuration file into Context.default_map\n\nNearly every Click project re-implements a `--config FILE` option that reads a JSON or TOML file and feeds its contents into `Context.default_map`. Many get the details wrong: ordering relative to other parameters, precedence against environment variables, subcommand sections, and completion. Click should ship a built-in `config_option` decorator that does this with correct precedence: command line > environment variable > configuration file (default map) > parameter default.\n\n## Requirements\n- `click.config_option(*param_decls, default=None, loader=None, **kwargs)` returns a decorator (like `click.option`) that adds an option to a command. When no `param_decls` are given, the option is named `--config`. Extra keyword arguments (e.g. `envvar`) are passed to `click.option`.\n- Defaults (overridable through kwargs): `is_eager=True`; `expose_value=False`, so the command callback does not receive the config value; type `click.Path(dir_okay=False)`, so the help shows the metavar `FILE` (e.g. `--config FILE`); and help text `Read default values from a configuration file.`. The `default` keyword is the option's default path. Its default is `None`, meaning no default file. The option's callback is always set internally and cannot be replaced.\n- When the option has a value (from the command line, from an environment variable, or from its default path), the file is read with `loader(path)`, where `path` is the option's value as a string. The loader must return a mapping. If `loader` is `None`, the format is chosen by file extension (case-insensitive): `.toml` is parsed with the standard library `tomllib` (file opened in binary mode) and `.json` with `json` (UTF-8). If the extension is anything else and no loader was given, a `click.BadParameter` is raised (usage error, exit code 2) with the message `Cannot determine how to load configuration file '<path>'. Use a '.toml' or '.json' file, or pass a 'loader'.`. When a custom `loader` is given, it is used for every extension.\n- The loaded mapping is merged into `ctx.default_map` of the command's context. If `default_map` is `None`, it becomes a dict copy of the loaded mapping. Otherwise the entries already in `default_map` take precedence over the file's entries; these include entries passed programmatically via `default_map=` to `main`, `invoke` or `make_context`. When both sides hold a mapping under the same key, the two mappings are merged recursively in the same way (existing entries win key by key). The merge happens while parsing the command that owns the option. As a result, a nested section such as `{\"sub\": {...}}` provides defaults for the subcommand `sub` through the usual default_map lookup by info name.\n- Because the option is eager, it is processed before non-eager parameters, whatever order the decorators are written in, so later parameters see the merged defaults. Precedence for other parameters remains COMMANDLINE > ENVIRONMENT > DEFAULT_MAP > DEFAULT. `ctx.get_parameter_source(name)` reports `ParameterSource.DEFAULT_MAP` for values that came from the configuration file. The same precedence applies to the config path itself: a path given on the command line is used instead of one from the option's envvar.\n- Missing files: if the path came from the command line or an environment variable and the file does not exist, a `click.BadParameter` is raised with the message `File '<path>' does not exist.` (exit code 2 in standalone mode). If the path came from the option's `default` and the file does not exist, it is silently ignored: nothing is loaded and the command runs normally.\n- Load errors: if the loader raises any exception, a `click.BadParameter` is raised with the message `Could not load configuration file '<path>': <exception message>`. If the loader returns something that is not a mapping (e.g. a JSON list), a `click.BadParameter` is raised with the message `Configuration file '<path>' must contain a mapping at the top level.`.\n- Resilient parsing, as used by shell completion (e.g. `make_context(..., resilient_parsing=True)`): the file is still loaded and merged so completion can see the defaults, but every error above is swallowed (missing file, unknown extension, parse error, non-mapping). Parsing then continues without raising and `default_map` is left unchanged.\n- `config_option` is exported from the top-level `click` package.\n\n## Interface\n```python\nclick.config_option(*param_decls: str, default: str | os.PathLike[str] | None = None, loader: Callable[[str], Mapping[str, Any]] | None = None, **kwargs: Any) -> Callable[[FC], FC]  (also importable as click.decorators.config_option)\n```\n\n## Examples\n- @click.command()\n@click.config_option()\n@click.option('--name', default='world')\ndef cli(name):\n    click.echo(name)\n# config.json: {\"name\": \"from-file\"}\n# `cli --config config.json` prints 'from-file'; `cli --config config.json --name x` prints 'x'\n- @click.group()\n@click.config_option(envvar='APP_CONFIG', default='~/.app.toml')\ndef cli(): ...\n# [sub] table in the TOML file provides defaults for subcommand `sub`\n- @click.config_option(loader=lambda p: configparser_to_dict(p))  # any extension\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Correct solution (unified diff against the starting code)\n```diff\ndiff --git a/src/click/decorators.py b/src/click/decorators.py\n--- a/src/click/decorators.py\n+++ b/src/click/decorators.py\n@@ -1,6 +1,8 @@\n from __future__ import annotations\n \n+import collections.abc as cabc\n import inspect\n+import os\n import typing as t\n from functools import update_wrapper\n from gettext import gettext as _\n@@ -11,8 +13,12 @@\n from .core import Group\n from .core import Option\n from .core import Parameter\n+from .core import ParameterSource\n+from .exceptions import BadParameter\n from .globals import get_current_context\n+from .types import Path\n from .utils import echo\n+from .utils import format_filename\n \n if t.TYPE_CHECKING:\n     import typing_extensions as te\n@@ -598,6 +604,148 @@\n     return option(*param_decls, **kwargs)\n \n \n+def _merge_default_maps(\n+    base: cabc.Mapping[str, t.Any], overrides: cabc.Mapping[str, t.Any]\n+) -> dict[str, t.Any]:\n+    \"\"\"Return a copy of ``base`` updated with ``overrides``. Nested mappings\n+    present on both sides are merged recursively, ``overrides`` winning.\n+    \"\"\"\n+    rv = dict(base)\n+\n+    for key, value in overrides.items():\n+        existing = rv.get(key)\n+\n+        if isinstance(existing, cabc.Mapping) and isinstance(value, cabc.Mapping):\n+            rv[key] = _merge_default_maps(existing, value)\n+        else:\n+            rv[key] = value\n+\n+    return rv\n+\n+\n+def _load_config_by_extension(path: str) -> t.Any:\n+    \"\"\"Load a ``.toml`` or ``.json`` configuration file.\"\"\"\n+    ext = os.path.splitext(path)[1].lower()\n+\n+    if ext == \".toml\":\n+        try:\n+            import tomllib\n+        except ImportError:  # pragma: no cover\n+            raise BadParameter(\n+                _(\"Reading TOML configuration files requires Python 3.11 or newer.\")\n+            ) from None\n+\n+        with open(path, \"rb\") as f:\n+            return tomllib.load(f)\n+\n+    import json\n+\n+    with open(path, encoding=\"utf-8\") as f:\n+        return json.load(f)\n+\n+\n+def config_option(\n+    *param_decls: str,\n+    default: str | os.PathLike[str] | None = None,\n+    loader: t.Callable[[str], cabc.Mapping[str, t.Any]] | None = None,\n+    **kwargs: t.Any,\n+) -> t.Callable[[FC], FC]:\n+    \"\"\"Add a ``--config`` option which reads a configuration file and\n+    merges its contents into :attr:`Context.default_map`.\n+\n+    The option is eager, so the defaults are available to every other\n+    parameter. Values passed on the command line or through environment\n+    variables still take precedence over the file, and entries already\n+    present in ``default_map`` take precedence over the file's entries.\n+    Nested sections provide defaults for subcommands.\n+\n+    :param param_decls: One or more option names. Defaults to the single\n+        value ``\"--config\"``.\n+    :param default: Default path of the configuration file. A missing\n+        default file is silently ignored.\n+    :param loader: Called with the path, must return a mapping. Defaults\n+        to :mod:`tomllib` for ``.toml`` files and :mod:`json` for\n+        ``.json`` files.\n+    :param kwargs: Extra arguments are passed to :func:`option`.\n+\n+    .. versionadded:: 8.5.0\n+    \"\"\"\n+\n+    def load(ctx: Context, param: Parameter, value: t.Any) -> None:\n+        path = os.fspath(value)\n+        filename = format_filename(path)\n+\n+        if not os.path.exists(path):\n+            if ctx.get_parameter_source(param.name) is ParameterSource.DEFAULT:\n+                return\n+\n+            raise BadParameter(\n+                _(\"File {name!r} does not exist.\").format(name=filename)\n+            )\n+\n+        if loader is None:\n+            ext = os.path.splitext(path)[1].lower()\n+\n+            if ext not in (\".toml\", \".json\"):\n+                raise BadParameter(\n+                    _(\n+                        \"Cannot determine how to load configuration file {name!r}.\"\n+                        \" Use a '.toml' or '.json' file, or pass a 'loader'.\"\n+                    ).format(name=filename)\n+                )\n+\n+            load_func: t.Callable[[str], t.Any] = _load_config_by_extension\n+        else:\n+            load_func = loader\n+\n+        try:\n+            data = load_func(path)\n+        except BadParameter:\n+            raise\n+        except Exception as e:\n+            raise BadParameter(\n+                _(\"Could not load configuration file {name!r}: {error}\").format(\n+                    name=filename, error=e\n+                )\n+            ) from e\n+\n+        if not isinstance(data, cabc.Mapping):\n+            raise BadParameter(\n+                _(\n+                    \"Configuration file {name!r} must contain a mapping at the\"\n+                    \" top level.\"\n+                ).format(name=filename)\n+            )\n+\n+        if ctx.default_map is None:\n+            ctx.default_map = dict(data)\n+        else:\n+            ctx.default_map = _merge_default_maps(data, ctx.default_map)\n+\n+    def callback(ctx: Context, param: Parameter, value: t.Any) -> t.Any:\n+        if value is None:\n+            return value\n+\n+        try:\n+            load(ctx, param, value)\n+        except BadParameter:\n+            if not ctx.resilient_parsing:\n+                raise\n+\n+        return value\n+\n+    if not param_decls:\n+        param_decls = (\"--config\",)\n+\n+    kwargs.setdefault(\"type\", Path(dir_okay=False))\n+    kwargs.setdefault(\"is_eager\", True)\n+    kwargs.setdefault(\"expose_value\", False)\n+    kwargs.setdefault(\"help\", _(\"Read default values from a configuration file.\"))\n+    kwargs[\"default\"] = default\n+    kwargs[\"callback\"] = callback\n+    return option(*param_decls, **kwargs)\n+\n+\n def help_option(*param_decls: str, **kwargs: t.Any) -> t.Callable[[FC], FC]:\n     \"\"\"Pre-configured ``--help`` option which immediately prints the help page\n     and exits the program.\ndiff --git a/src/click/__init__.py b/src/click/__init__.py\n--- a/src/click/__init__.py\n+++ b/src/click/__init__.py\n@@ -17,6 +17,7 @@\n from .core import ParameterSource as ParameterSource\n from .decorators import argument as argument\n from .decorators import command as command\n+from .decorators import config_option as config_option\n from .decorators import confirmation_option as confirmation_option\n from .decorators import custom_version_option as custom_version_option\n from .decorators import group as group\n\n```\n\nProduce 3 distinct wrong variants.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "mutants": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 3,
+    "items": {
+     "type": "object",
+     "properties": {
+      "bug": {
+       "type": "string",
+       "description": "which spec requirement it violates"
+      },
+      "edits": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         },
+         "search": {
+          "type": "string"
+         },
+         "replace": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path",
+         "search",
+         "replace"
+        ]
+       }
+      }
+     },
+     "required": [
+      "bug",
+      "edits"
+     ]
+    }
+   }
+  },
+  "required": [
+   "mutants"
+  ]
+ },
+ "salt": "mutants:click-feat-config-option-decorator-that-l-06c475",
+ "output": {
+  "mutants": [
+   {
+    "bug": "Existing default_map entries must take precedence over file entries; here file entries override programmatic default_map.",
+    "edits": [
+     {
+      "path": "src/click/decorators.py",
+      "search": "            ctx.default_map = _merge_default_maps(data, ctx.default_map)",
+      "replace": "            ctx.default_map = _merge_default_maps(ctx.default_map, data)"
+     }
+    ]
+   },
+   {
+    "bug": "Nested mappings under the same key must be merged recursively; here the existing section replaces the file's section wholesale (shallow merge).",
+    "edits": [
+     {
+      "path": "src/click/decorators.py",
+      "search": "        if isinstance(existing, cabc.Mapping) and isinstance(value, cabc.Mapping):\n            rv[key] = _merge_default_maps(existing, value)",
+      "replace": "        if isinstance(existing, cabc.Mapping) and not isinstance(value, cabc.Mapping):\n            rv[key] = _merge_default_maps(existing, {})"
+     }
+    ]
+   },
+   {
+    "bug": "Missing file from an environment variable must raise BadParameter; only a missing default path should be silently ignored. Here any non-command-line source is ignored.",
+    "edits": [
+     {
+      "path": "src/click/decorators.py",
+      "search": "            if ctx.get_parameter_source(param.name) is ParameterSource.DEFAULT:",
+      "replace": "            if ctx.get_parameter_source(param.name) is not ParameterSource.COMMANDLINE:"
+     }
+    ]
+   }
+  ]
+ },
+ "cost_usd": 0.053258,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

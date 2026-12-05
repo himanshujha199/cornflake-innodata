@@ -1,0 +1,31 @@
+{
+ "model": "opus",
+ "system": "You decide whether a proposed feature ALREADY EXISTS in the upstream version of a library.\nYou get the feature specification, the upstream changelog entries added after the base release, and\nany places where the feature's new names already appear in upstream code. Answer exists_upstream=true\nonly if upstream already provides the same behaviour (not merely something in the same area).",
+ "prompt": "## Proposed feature\n# Allow validates_schema(skip_on_field_errors=...) to accept a collection of field names\n\nWe have schema-level validators that only depend on a few fields. For example, a password-confirmation validator only needs `password` and `confirm` to be valid. Today `skip_on_field_errors` only takes True or False. With True, the validator is skipped whenever any field fails, even an unrelated one, so users don't see the mismatch error alongside other errors. With False, the validator also runs when `password` or `confirm` themselves failed, which can crash or give misleading errors. We'd like to pass the names of the fields the validator depends on, so it is skipped only when one of those fields has an error.\n\n## Requirements\n- `marshmallow.validates_schema` accepts `skip_on_field_errors` as either a bool or a collection of field names (e.g. a tuple, list, set or frozenset of strings). The default is still `True`.\n- Bool values keep their existing behaviour: `True` skips the validator when any field-level error occurred, and `False` always runs it.\n- With a collection, the validator is skipped if and only if at least one listed field has a field-level error. Errors on fields that aren't listed don't cause a skip. An empty collection never causes a skip.\n- Field-level errors are the errors recorded before schema-level validation starts: errors from deserializing a field, errors raised by `@validates` field validators, and errors from `Nested` fields (any nested error counts as an error for that Nested field). Errors raised by other schema-level validators don't count.\n- Listed names are schema attribute names (the names the fields are declared under). If a field has a `data_key`, its errors are looked up under that data_key. So if `password = fields.Str(data_key='pwd')` fails, a validator listing `'password'` is skipped.\n- With `many=True` and `pass_collection=False` (the validator gets one item at a time) and `index_errors` on (the default), the check is done per item. The validator is skipped only for items whose listed fields have errors, and still runs for the other items. Errors those runs raise are stored under the item's index as usual.\n- With `many=True` and `index_errors=False` in the schema's `class Meta`, errors aren't indexed. The check is then global: if any item has an error on a listed field, the validator is skipped for every item.\n- With `many=True` and `pass_collection=True`, the validator (called once with the whole collection) is skipped if any item has an error on a listed field.\n- Listed names are checked when the schema loads data (`load`/`loads`/`validate`), not when the class is defined or instantiated. A name that isn't a declared field raises `ValueError` with the message `'\"<name>\" field does not exist.'`. This happens even when the data has no errors. A name that is declared on the schema but left out by `only`/`exclude` is accepted, and that field never counts as having an error (same as `@validates`).\n- Passing a plain string (e.g. `skip_on_field_errors='password'`) raises `marshmallow.exceptions.StringNotCollectionError` when the decorator is applied. Any other value that is neither a bool nor a non-string, non-mapping collection raises `TypeError` when the decorator is applied.\n\n## Interface\n```python\nmarshmallow.validates_schema(fn=None, *, pass_collection: bool = False, pass_original: bool = False, skip_on_field_errors: bool | typing.Collection[str] = True)\n```\n\n## Examples\n- class S(Schema):\n    password = fields.Str()\n    confirm = fields.Str()\n    age = fields.Int()\n\n    @validates_schema(skip_on_field_errors=('password', 'confirm'))\n    def check(self, data, **kwargs):\n        if data['password'] != data['confirm']:\n            raise ValidationError('Passwords do not match')\n\nS().load({'password': 'a', 'confirm': 'b', 'age': 'x'})\n# ValidationError: {'age': ['Not a valid integer.'], '_schema': ['Passwords do not match']}\nS().load({'password': 1, 'confirm': 'b'})\n# ValidationError: {'password': ['Not a valid string.']}  (validator skipped)\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Upstream changelog changes since the base commit (a38b7f684204 -> dev 215681db7714)\n```diff\ndiff --git a/CHANGELOG.rst b/CHANGELOG.rst\nindex afd7bd13..97360be2 100644\n--- a/CHANGELOG.rst\n+++ b/CHANGELOG.rst\n@@ -14,6 +14,8 @@ Bug fixes:\n   (not `ValueError`) for NaN in `TimeDelta <marshmallow.fields.TimeDelta>`\n   (:pr:`3004`).\n   Thanks :user:`vidigoat` for the PR.\n+- Improve handling of booleans and oversized values in\n+  `TimeDelta <marshmallow.fields.TimeDelta>` (:pr:`3084`).\n - Fix `Pluck` handling of empty data_key (:pr:`3082`).\n \n Other changes:\n\n```\n\n## New names from the feature that already appear upstream (absent at the base commit)\n(none)",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "exists_upstream": {
+    "type": "boolean"
+   },
+   "evidence": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "exists_upstream",
+   "evidence"
+  ]
+ },
+ "salt": "novelty:marshmallow-feat-skip-schema-validators-only-wh-dc0c49",
+ "output": {
+  "exists_upstream": false,
+  "evidence": "The only upstream changelog additions since the base commit are a TimeDelta fix (boolean and oversized values, PR 3084) and a Pluck data_key fix. Neither touches validates_schema or skip_on_field_errors, and none of the feature's new names appear in upstream code. So upstream still accepts only a bool for skip_on_field_errors."
+ },
+ "cost_usd": 0.0218338,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

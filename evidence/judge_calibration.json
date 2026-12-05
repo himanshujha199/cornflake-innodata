@@ -1,0 +1,128 @@
+{
+  "judge_model": "opus",
+  "accept_rate_real": 1.0,
+  "catch_rate_half": 1.0,
+  "catch_rate_bare": 1.0,
+  "rows": [
+    {
+      "task": "click-feat-unique-value-choice-for-repeat-35e907",
+      "family": "feature",
+      "variant": "real",
+      "pass": true,
+      "unsupported": 0,
+      "assertions": 26
+    },
+    {
+      "task": "click-feat-unique-value-choice-for-repeat-35e907",
+      "family": "feature",
+      "variant": "half",
+      "pass": false,
+      "unsupported": 2,
+      "assertions": 40
+    },
+    {
+      "task": "click-feat-unique-value-choice-for-repeat-35e907",
+      "family": "feature",
+      "variant": "bare",
+      "pass": false,
+      "unsupported": 24,
+      "assertions": 40
+    },
+    {
+      "task": "click-feat-declarative-conflicts-with-req-3b5c0d",
+      "family": "feature",
+      "variant": "real",
+      "pass": true,
+      "unsupported": 0,
+      "assertions": 29
+    },
+    {
+      "task": "click-feat-declarative-conflicts-with-req-3b5c0d",
+      "family": "feature",
+      "variant": "half",
+      "pass": false,
+      "unsupported": 9,
+      "assertions": 26
+    },
+    {
+      "task": "click-feat-declarative-conflicts-with-req-3b5c0d",
+      "family": "feature",
+      "variant": "bare",
+      "pass": false,
+      "unsupported": 40,
+      "assertions": 44
+    },
+    {
+      "task": "marshmallow-feat-alternative-input-keys-for-fie-e926ba",
+      "family": "feature",
+      "variant": "real",
+      "pass": true,
+      "unsupported": 0,
+      "assertions": 22
+    },
+    {
+      "task": "marshmallow-feat-alternative-input-keys-for-fie-e926ba",
+      "family": "feature",
+      "variant": "half",
+      "pass": false,
+      "unsupported": 6,
+      "assertions": 22
+    },
+    {
+      "task": "marshmallow-feat-alternative-input-keys-for-fie-e926ba",
+      "family": "feature",
+      "variant": "bare",
+      "pass": false,
+      "unsupported": 16,
+      "assertions": 22
+    },
+    {
+      "task": "click-feat-simulate-an-interactive-termin-127d0c",
+      "family": "feature",
+      "variant": "real",
+      "pass": true,
+      "unsupported": 0,
+      "assertions": 23
+    },
+    {
+      "task": "click-feat-simulate-an-interactive-termin-127d0c",
+      "family": "feature",
+      "variant": "half",
+      "pass": false,
+      "unsupported": 8,
+      "assertions": 23
+    },
+    {
+      "task": "click-feat-simulate-an-interactive-termin-127d0c",
+      "family": "feature",
+      "variant": "bare",
+      "pass": false,
+      "unsupported": 15,
+      "assertions": 21
+    },
+    {
+      "task": "click-feat-config-option-decorator-that-l-06c475",
+      "family": "feature",
+      "variant": "real",
+      "pass": true,
+      "unsupported": 0,
+      "assertions": 42
+    },
+    {
+      "task": "click-feat-config-option-decorator-that-l-06c475",
+      "family": "feature",
+      "variant": "half",
+      "pass": false,
+      "unsupported": 18,
+      "assertions": 42
+    },
+    {
+      "task": "click-feat-config-option-decorator-that-l-06c475",
+      "family": "feature",
+      "variant": "bare",
+      "pass": false,
+      "unsupported": 42,
+      "assertions": 42
+    }
+  ]
+}

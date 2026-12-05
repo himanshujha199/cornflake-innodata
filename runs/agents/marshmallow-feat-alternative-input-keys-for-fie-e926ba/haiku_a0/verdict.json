@@ -1,0 +1,24 @@
+{
+  "reward": 1.0,
+  "f2p": {
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_collides_with_other_alias_and_data_key": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_collides_with_other_field_name": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_not_included_with_include": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_not_unknown_raise": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_used_when_primary_absent": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_without_data_key": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_custom_message": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_primary_and_alias": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_two_aliases_ordered": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_dump_only_field_not_in_collision_check": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_dump_unaffected": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_error_under_used_key": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_partial_alias_counts_as_present": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_primary_key_used": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_second_alias_used": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_string_aliases_raise": "passed",
+    "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_validator_error_under_used_key": "passed"
+  },
+  "p2p_failed": {},
+  "pytest_tail": "........................................................................ [  5%]\n........................................................................ [ 11%]\n........................................................................ [ 17%]\n........................................................................ [ 23%]\n........................................................................ [ 29%]\n........................................................................ [ 35%]\n........................................................................ [ 41%]\n........................................................................ [ 47%]\n........................................................................ [ 53%]\n........................................................................ [ 59%]\n........................................................................ [ 65%]\n........................................................................ [ 71%]\n........................................................................ [ 77%]\n........................................................................ [ 83%]\n........................................................................ [ 89%]\n........................................................................ [ 95%]\n.........................................................                [100%]\n1209 passed in 1.13s\n"
+}

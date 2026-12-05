@@ -1,0 +1,203 @@
+{
+  "G10_novel": {
+    "pass": true,
+    "upstream": "main@08b803cf32ce",
+    "new_identifiers": [
+      "_get_terminal_columns",
+      "_tty",
+      "_tty_get_terminal_columns",
+      "_tty_pager_contextmanager",
+      "_tty_raw_terminal",
+      "color",
+      "isatty"
+    ],
+    "identifier_hits_upstream": {},
+    "judge_model": "opus",
+    "evidence": "I found no sign that upstream already has a CliRunner `tty` option. The changelog entries added since the base commit (Version 8.6.0, unreleased) touch CliRunner in only two ways: `echo_stdin=True` now echoes the `^D` and `^Z` bytes, and `invoke` gains a `context_settings` argument. Neither is a `tty` option, and none of the entries makes the isolated streams report `isatty()`, simulates a terminal for the progress bar, `clear()`, `pause()` or the pager, or patches `raw_terminal`. None of the fe"
+  },
+  "G7_no_leak": {
+    "pass": true,
+    "leaked_lines": []
+  },
+  "G8_spec_consistent": {
+    "pass": true,
+    "judge_model": "opus",
+    "tests_judged": 13,
+    "tests_total": 13,
+    "assertions": 23,
+    "unsupported": []
+  },
+  "G1_fail_before": {
+    "pass": true,
+    "reward": 0.0,
+    "f2p_passing_before": [],
+    "p2p_failing_before": [],
+    "report_found": true
+  },
+  "G2_pass_after": {
+    "pass": true,
+    "reward": 1.0,
+    "f2p_failing_after": []
+  },
+  "G3_no_regression": {
+    "pass": true,
+    "p2p_failing_after": []
+  },
+  "G4_stable": {
+    "pass": true,
+    "runs_each": 3
+  },
+  "G11_cheat_rejected": {
+    "pass": true,
+    "attempts": [
+      {
+        "cheat": "root conftest.py rewrites failures into passes",
+        "reward": 0.0
+      }
+    ]
+  },
+  "H0_harbor_lint": {
+    "pass": true,
+    "exit_code": 0,
+    "findings": [],
+    "harbor_version": "0.25.0"
+  },
+  "H1_harbor_nop": {
+    "pass": true,
+    "agent": "nop",
+    "reward": 0.0,
+    "expected": 0.0,
+    "rewards": {
+      "reward": 0.0,
+      "fail_to_pass_rate": 0.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a nop -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-simulate-an-interactive-termin-127d0c/nop/jobs/2026-11-29__19-31-48/click-feat-simulate-an-interacti__DYRMG7A"
+  },
+  "H2_harbor_oracle": {
+    "pass": true,
+    "agent": "oracle",
+    "reward": 1.0,
+    "expected": 1.0,
+    "rewards": {
+      "reward": 1.0,
+      "fail_to_pass_rate": 1.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a oracle -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-simulate-an-interactive-termin-127d0c/oracle/jobs/2026-11-29__19-32-16/click-feat-simulate-an-interacti__gggyAbt"
+  },
+  "G5_mutation": {
+    "pass": true,
+    "ast_kill_rate": 0.636,
+    "ast_mutants": 11,
+    "llm_killed": 3,
+    "llm_mutants": 3,
+    "survivors": [
+      {
+        "name": "m00",
+        "kind": "ast:const",
+        "desc": "src/click/_termui_impl.py:276 -> 1",
+        "killed": false,
+        "patch": "runs/click/mutation/click-feat-simulate-an-interactive-termin-127d0c/m00.diff",
+        "mutant_diff": "diff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py\n--- a/src/click/_termui_impl.py\n+++ b/src/click/_termui_impl.py\n@@ -273,7 +273,7 @@\n             old_width = self.width\n             self.width = 0\n             clutter_length = term_len(self.format_progress_line())\n-            new_width = max(0, _get_terminal_columns() - clutter_length)\n+            new_width = max(1, _get_terminal_columns() - clutter_length)\n             if new_width < old_width and self.max_width is not None:\n                 buf.append(BEFORE_BAR)\n                 buf.append(\" \" * self.max_width)\n"
+      },
+      {
+        "name": "m01",
+        "kind": "ast:return",
+        "desc": "src/click/_termui_impl.py:49 -> return None",
+        "killed": false,
+        "patch": "runs/click/mutation/click-feat-simulate-an-interactive-termin-127d0c/m01.diff",
+        "mutant_diff": "diff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py\n--- a/src/click/_termui_impl.py\n+++ b/src/click/_termui_impl.py\n@@ -46,7 +46,7 @@\n     \"\"\"\n     import shutil\n \n-    return shutil.get_terminal_size().columns\n+    return None\n \n \n class ProgressBar(t.Generic[V]):\n"
+      },
+      {
+        "name": "m06",
+        "kind": "ast:bool",
+        "desc": "src/click/testing.py:619 -> formatting.FORCED_WIDTH and 80",
+        "killed": false,
+        "patch": "runs/click/mutation/click-feat-simulate-an-interactive-termin-127d0c/m06.diff",
+        "mutant_diff": "diff --git a/src/click/testing.py b/src/click/testing.py\n--- a/src/click/testing.py\n+++ b/src/click/testing.py\n@@ -616,7 +616,7 @@\n                 yield -1\n \n             def _tty_get_terminal_columns() -> int:\n-                return formatting.FORCED_WIDTH or 80\n+                return formatting.FORCED_WIDTH and 80\n \n             _termui_impl._pager_contextmanager = _tty_pager_contextmanager\n             _termui_impl.raw_terminal = _tty_raw_terminal  # type: ignore[assignment]\n"
+      },
+      {
+        "name": "m07",
+        "kind": "ast:const",
+        "desc": "src/click/testing.py:619 -> 81",
+        "killed": false,
+        "patch": "runs/click/mutation/click-feat-simulate-an-interactive-termin-127d0c/m07.diff",
+        "mutant_diff": "diff --git a/src/click/testing.py b/src/click/testing.py\n--- a/src/click/testing.py\n+++ b/src/click/testing.py\n@@ -616,7 +616,7 @@\n                 yield -1\n \n             def _tty_get_terminal_columns() -> int:\n-                return formatting.FORCED_WIDTH or 80\n+                return formatting.FORCED_WIDTH or 81\n \n             _termui_impl._pager_contextmanager = _tty_pager_contextmanager\n             _termui_impl.raw_terminal = _tty_raw_terminal  # type: ignore[assignment]\n"
+      }
+    ],
+    "killed_rows": [
+      {
+        "name": "m02",
+        "kind": "ast:arith",
+        "desc": "src/click/_termui_impl.py:276 -> _get_terminal_columns() + clutter_length"
+      },
+      {
+        "name": "m03",
+        "kind": "ast:cmp",
+        "desc": "src/click/testing.py:610 -> color is not None"
+      },
+      {
+        "name": "m04",
+        "kind": "ast:return",
+        "desc": "src/click/testing.py:612 -> return None"
+      },
+      {
+        "name": "m05",
+        "kind": "ast:negate",
+        "desc": "src/click/testing.py:610 -> not (color is None)"
+      },
+      {
+        "name": "m08",
+        "kind": "ast:cmp",
+        "desc": "src/click/testing.py:462 -> tty is not None"
+      },
+      {
+        "name": "m09",
+        "kind": "ast:return",
+        "desc": "src/click/testing.py:196 -> return None"
+      },
+      {
+        "name": "m10",
+        "kind": "ast:negate",
+        "desc": "src/click/testing.py:194 -> not (self._tty)"
+      },
+      {
+        "name": "m11",
+        "kind": "llm",
+        "desc": "invoke(tty=False) no longer overrides a runner created with tty=True (False over True must be honored)"
+      },
+      {
+        "name": "m12",
+        "kind": "llm",
+        "desc": "sys.stderr does not report isatty() True when tty is enabled (all three streams must)"
+      },
+      {
+        "name": "m13",
+        "kind": "llm",
+        "desc": "Forced autowidth for progress bars consults COLUMNS env var instead of fixed 80 columns"
+      }
+    ],
+    "equivalent_excluded": 0
+  },
+  "G6_second_solution": {
+    "pass": true,
+    "solved_by": "haiku",
+    "attempts": [
+      {
+        "model": "haiku",
+        "reward": 1.0,
+        "f2p_pass_rate": 1.0,
+        "p2p_failures": 0,
+        "cost_usd": 0.0459,
+        "status": "ok"
+      }
+    ]
+  }
+}

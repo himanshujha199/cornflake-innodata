@@ -1,0 +1,213 @@
+diff --git a/src/click/core.py b/src/click/core.py
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1154,6 +1154,19 @@
+                         stacklevel=3,
+                     )
+ 
++            known_names = {param.name for param in params}
++
++            for param in params:
++                if not isinstance(param, Option):
++                    continue
++
++                for name in (*param.conflicts_with, *param.requires):
++                    if name not in known_names:
++                        raise ValueError(
++                            f"Option {param.name!r} references unknown"
++                            f" parameter {name!r}."
++                        )
++
+         return params
+ 
+     def format_usage(self, ctx: Context, formatter: HelpFormatter) -> None:
+@@ -1370,8 +1383,9 @@
+ 
+         parser = self.make_parser(ctx)
+         opts, args, param_order = parser.parse_args(args=args)
+-
+-        for param in iter_params_for_processing(param_order, self.get_params(ctx)):
++        params = self.get_params(ctx)
++
++        for param in iter_params_for_processing(param_order, params):
+             _, args = param.handle_parse_result(ctx, opts, args)
+ 
+         # We now have all parameters' values into `ctx.params`, but the data may contain
+@@ -1384,6 +1398,9 @@
+             if value is UNSET:
+                 ctx.params[name] = None
+ 
++        if not ctx.resilient_parsing:
++            self._check_option_relations(ctx, params)
++
+         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:
+             ctx.fail(
+                 ngettext(
+@@ -1396,6 +1413,51 @@
+         ctx.args = args
+         ctx._opt_prefixes.update(parser._opt_prefixes)
+         return args
++
++    def _check_option_relations(
++        self, ctx: Context, params: cabc.Sequence[Parameter]
++    ) -> None:
++        """Enforce the ``conflicts_with`` and ``requires`` declarations of
++        options, once all parameters have been processed. Only explicitly set
++        values (command line, environment, prompt) are considered.
++
++        :meta private:
++        """
++        by_name: dict[str, Parameter] = {}
++        for param in params:
++            by_name.setdefault(param.name, param)
++
++        def is_explicit(name: str) -> bool:
++            source = ctx.get_parameter_source(name)
++            return source is not None and source < ParameterSource.DEFAULT_MAP
++
++        for param in params:
++            if not isinstance(param, Option):
++                continue
++            if not (param.conflicts_with or param.requires):
++                continue
++            if not is_explicit(param.name):
++                continue
++
++            for name in param.conflicts_with:
++                other = by_name.get(name)
++                if other is not None and is_explicit(name):
++                    ctx.fail(
++                        _("Option {hint} cannot be used with {other}.").format(
++                            hint=param.get_error_hint(ctx),
++                            other=other.get_error_hint(ctx),
++                        )
++                    )
++
++            for name in param.requires:
++                other = by_name.get(name)
++                if other is not None and not is_explicit(name):
++                    ctx.fail(
++                        _("Option {hint} requires {other}.").format(
++                            hint=param.get_error_hint(ctx),
++                            other=other.get_error_hint(ctx),
++                        )
++                    )
+ 
+     def invoke(self, ctx: Context) -> t.Any:
+         """Given a context, this invokes the attached callback (if it exists)
+@@ -2932,7 +2994,15 @@
+                                context.
+     :param help: the help string.
+     :param hidden: hide this option from help outputs.
++    :param conflicts_with: Names of parameters that cannot be explicitly set
++        together with this option. Only values from the command line, an
++        environment variable or a prompt are considered.
++    :param requires: Names of parameters that must be explicitly set when
++        this option is explicitly set.
+     :param attrs: Other command arguments described in :class:`Parameter`.
++
++    .. versionchanged:: 8.5.1
++        Added the ``conflicts_with`` and ``requires`` parameters.
+ 
+     .. versionchanged:: 8.4.0
+         Non-basic ``flag_value`` types (not ``str``, ``int``, ``float``, or
+@@ -2979,6 +3049,8 @@
+     show_default: bool | str | None
+     show_choices: bool
+     show_envvar: bool
++    conflicts_with: tuple[str, ...]
++    requires: tuple[str, ...]
+ 
+     def __init__(
+         self,
+@@ -2999,6 +3071,8 @@
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        conflicts_with: cabc.Sequence[str] = (),
++        requires: cabc.Sequence[str] = (),
+         **attrs: t.Any,
+     ) -> None:
+         super().__init__(
+@@ -3053,6 +3127,14 @@
+         self.show_default = show_default
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
++
++        if isinstance(conflicts_with, str):
++            conflicts_with = (conflicts_with,)
++        if isinstance(requires, str):
++            requires = (requires,)
++
++        self.conflicts_with = tuple(conflicts_with)
++        self.requires = tuple(requires)
+ 
+         # Phase 5: validate. Raises on illegal kwarg combinations.
+         self._validate(prompt, deprecated)
+@@ -3413,6 +3495,16 @@
+             extra_items.append(extra["range"])
+         if "required" in extra:
+             extra_items.append(_(extra["required"]))
++        if "conflicts_with" in extra:
++            extra_items.append(
++                _("conflicts with {names}").format(
++                    names=", ".join(extra["conflicts_with"])
++                )
++            )
++        if "requires" in extra:
++            extra_items.append(
++                _("requires {names}").format(names=", ".join(extra["requires"]))
++            )
+ 
+         if extra_items:
+             extra_str = "; ".join(extra_items)
+@@ -3501,7 +3593,40 @@
+         if self.required:
+             extra["required"] = "required"
+ 
++        if self.conflicts_with:
++            extra["conflicts_with"] = self._related_labels(ctx, self.conflicts_with)
++
++        if self.requires:
++            extra["requires"] = self._related_labels(ctx, self.requires)
++
+         return extra
++
++    def _related_labels(
++        self, ctx: Context, names: cabc.Sequence[str]
++    ) -> tuple[str, ...]:
++        """Map parameter names to their display label for help text: the first
++        declared option string for options, the metavar for arguments.
++        """
++        labels = []
++
++        for name in names:
++            label = name
++
++            for param in ctx.command.params:
++                if param.name != name:
++                    continue
++
++                if isinstance(param, Option):
++                    decls = param.opts or param.secondary_opts
++                    if decls:
++                        label = decls[0]
++                else:
++                    label = param.make_metavar(ctx)
++                break
++
++            labels.append(label)
++
++        return tuple(labels)
+ 
+     def prompt_for_value(self, ctx: Context) -> t.Any:
+         """This is an alternative flow that can be activated in the full
+diff --git a/src/click/types.py b/src/click/types.py
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -1435,3 +1435,5 @@
+     default: str
+     range: str
+     required: str
++    conflicts_with: tuple[str, ...]
++    requires: tuple[str, ...]

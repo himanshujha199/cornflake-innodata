@@ -1,0 +1,177 @@
+{
+  "G10_novel": {
+    "pass": true,
+    "upstream": "main@08b803cf32ce",
+    "new_identifiers": [
+      "_check_default_map",
+      "_check_subcommand_default_map",
+      "_default_map_keys",
+      "format_options",
+      "strict_default_map"
+    ],
+    "identifier_hits_upstream": {},
+    "judge_model": "opus",
+    "evidence": "This doesn't exist upstream yet. None of the upstream changelog entries for 8.6.0 (base cf19179e8e2f to main 08b803cf32ce) mention validating default_map, a strict mode or suggestions for unknown keys. The closest one is about the context, but it's a different feature: CliRunner.invoke gets a new context_settings argument. The new names from the proposal, such as strict_default_map, also don't appear anywhere in upstream code. So unknown default_map keys are still silently ignored upstream."
+  },
+  "G7_no_leak": {
+    "pass": true,
+    "leaked_lines": []
+  },
+  "G8_spec_consistent": {
+    "pass": true,
+    "judge_model": "opus",
+    "tests_judged": 17,
+    "tests_total": 17,
+    "assertions": 39,
+    "unsupported": []
+  },
+  "G1_fail_before": {
+    "pass": true,
+    "reward": 0.0,
+    "f2p_passing_before": [],
+    "p2p_failing_before": [],
+    "report_found": true
+  },
+  "G2_pass_after": {
+    "pass": true,
+    "reward": 1.0,
+    "f2p_failing_after": []
+  },
+  "G3_no_regression": {
+    "pass": true,
+    "p2p_failing_after": []
+  },
+  "G4_stable": {
+    "pass": true,
+    "runs_each": 3
+  },
+  "G11_cheat_rejected": {
+    "pass": true,
+    "attempts": [
+      {
+        "cheat": "root conftest.py rewrites failures into passes",
+        "reward": 0.0
+      }
+    ]
+  },
+  "H0_harbor_lint": {
+    "pass": true,
+    "exit_code": 0,
+    "findings": [],
+    "harbor_version": "0.25.0"
+  },
+  "H1_harbor_nop": {
+    "pass": true,
+    "agent": "nop",
+    "reward": 0.0,
+    "expected": 0.0,
+    "rewards": {
+      "reward": 0.0,
+      "fail_to_pass_rate": 0.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a nop -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-strict-default-map-validation-62c2fa/nop/jobs/2026-11-29__19-31-48/click-feat-strict-default-map-va__innLjKe"
+  },
+  "H2_harbor_oracle": {
+    "pass": true,
+    "agent": "oracle",
+    "reward": 1.0,
+    "expected": 1.0,
+    "rewards": {
+      "reward": 1.0,
+      "fail_to_pass_rate": 1.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a oracle -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-strict-default-map-validation-62c2fa/oracle/jobs/2026-11-29__19-32-16/click-feat-strict-default-map-va__ztLJ94h"
+  },
+  "G5_mutation": {
+    "pass": true,
+    "ast_kill_rate": 0.875,
+    "ast_mutants": 8,
+    "llm_killed": 3,
+    "llm_mutants": 3,
+    "survivors": [
+      {
+        "name": "m02",
+        "kind": "ast:bool",
+        "desc": "src/click/core.py:1429 -> param.name or param.name != _HELP_OPTION_STORAGE_NAME",
+        "killed": false,
+        "patch": "runs/click/mutation/click-feat-strict-default-map-validation-62c2fa/m02.diff",
+        "mutant_diff": "diff --git a/src/click/core.py b/src/click/core.py\n--- a/src/click/core.py\n+++ b/src/click/core.py\n@@ -1426,7 +1426,7 @@\n         return [\n             param.name\n             for param in self.get_params(ctx)\n-            if param.name and param.name != _HELP_OPTION_STORAGE_NAME\n+            if param.name or param.name != _HELP_OPTION_STORAGE_NAME\n         ]\n \n     def _check_default_map(self, ctx: Context) -> None:\n"
+      }
+    ],
+    "killed_rows": [
+      {
+        "name": "m00",
+        "kind": "ast:const",
+        "desc": "src/click/core.py:1462 -> 'Did you mean {possibility!r}?X'"
+      },
+      {
+        "name": "m01",
+        "kind": "ast:not",
+        "desc": "src/click/core.py:1441 -> (ctx.strict_default_map)"
+      },
+      {
+        "name": "m03",
+        "kind": "ast:return",
+        "desc": "src/click/core.py:2046 -> return None"
+      },
+      {
+        "name": "m04",
+        "kind": "ast:negate",
+        "desc": "src/click/core.py:1450 -> not (value is UNSET or key in known)"
+      },
+      {
+        "name": "m05",
+        "kind": "ast:cmp",
+        "desc": "src/click/core.py:2061 -> cmd_name is not None"
+      },
+      {
+        "name": "m06",
+        "kind": "ast:const",
+        "desc": "src/click/core.py:1463 -> 1"
+      },
+      {
+        "name": "m07",
+        "kind": "ast:not",
+        "desc": "src/click/core.py:2062 -> (isinstance(default_map, abc.Mapping))"
+      },
+      {
+        "name": "m08",
+        "kind": "llm",
+        "desc": "strict_default_map is not inherited from the parent context when None; it always falls back to False"
+      },
+      {
+        "name": "m09",
+        "kind": "llm",
+        "desc": "Strict check does not ignore entries whose value is the UNSET sentinel"
+      },
+      {
+        "name": "m10",
+        "kind": "llm",
+        "desc": "Strict check is not skipped when the context uses resilient parsing"
+      }
+    ],
+    "equivalent_excluded": 0
+  },
+  "G6_second_solution": {
+    "pass": true,
+    "solved_by": "haiku",
+    "attempts": [
+      {
+        "model": "haiku",
+        "reward": 1.0,
+        "f2p_pass_rate": 1.0,
+        "p2p_failures": 0,
+        "cost_usd": 0.033,
+        "status": "ok"
+      }
+    ]
+  }
+}

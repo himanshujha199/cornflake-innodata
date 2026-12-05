@@ -1,0 +1,262 @@
+{
+ "model": "opus",
+ "system": "You audit coding-task specifications against the hidden tests that will grade them.\nAssume you have NEVER seen this library: ignore anything you know about it. The engineer\ndoing the task knows only the instruction text plus the code already in the repo.\n\nFor EACH assert (or pytest.raises / expected exception) in the tests, decide:\n- supported: the instruction text states this behaviour (the value, format, exception type,\n  default, boundary rule, name...), or it follows by plain logic from stated rules.\n  Give the exact supporting text from the instruction in \"quote\", copied character for character\n  (a short contiguous excerpt is best).\n- unsupported: the engineer would have to guess or use outside knowledge of this library.\n  Put \"\" in quote and say what is missing.\nCalling, constructing or importing the function named in the Interface section is always supported.\nBe strict and literal.",
+ "prompt": "## Instruction\n# Declarative conflicts_with / requires between options\n\nCLI authors keep writing parameter callbacks just to reject combinations like `--json` together with `--table`, or `--password` without `--user`. Those callbacks are repetitive and easy to get wrong. For example, they often fire on default values, or they run before a later option has been processed. I want to declare these relationships directly on the option. Click would then enforce them once all parameters are processed, show them in the help text, and leave defaults and completion alone.\n\n## Requirements\n- `click.Option` accepts two new keyword arguments, `conflicts_with` and `requires`. Each is a sequence of parameter names (the storage name, e.g. `\"table\"`, not the flag `\"--table\"`) and defaults to an empty sequence. They are stored on the option as tuples in the attributes `conflicts_with` and `requires` (default `()`). A single string is treated as one name.\n- Only explicit values count. A parameter is explicitly set when its value source (`ctx.get_parameter_source(name)`) is COMMANDLINE, ENVIRONMENT or PROMPT, i.e. strictly less than `ParameterSource.DEFAULT_MAP`. Values from the parameter's default or from `default_map` are never explicit.\n- The checks run after all of the command's parameters have been processed (including eager parameters and prompts). They only apply to an option that is itself explicitly set. Options whose value came from a default or `default_map` trigger neither rule.\n- Conflicts: if an explicitly set option lists a name in `conflicts_with` and that parameter is also explicitly set, a `click.UsageError` is raised with the message `Option {hint} cannot be used with {other_hint}.`. Both hints come from each parameter's `get_error_hint(ctx)`. For example: `Option '--json' cannot be used with '--table'.` If the option has `show_envvar=True` and an `envvar`, the hint includes it, e.g. `Option '--json' (env var: 'JSON') cannot be used with '--table'.`\n- Requires: if an explicitly set option lists a name in `requires` and that parameter is not explicitly set (missing, or sourced from its default or `default_map`), a `click.UsageError` is raised with the message `Option {hint} requires {other_hint}.`, e.g. `Option '--password' requires '--user'.`. A required parameter given through an environment variable satisfies `requires`.\n- In standalone mode these errors behave like any usage error: exit code 2, with the message printed. With `standalone_mode=False` the `UsageError` propagates.\n- When resilient parsing is enabled (e.g. `make_context(..., resilient_parsing=True)`, as used by shell completion), the conflict and requires checks are skipped entirely.\n- If any name in `conflicts_with` or `requires` does not match the name of a parameter of the command, `Command.get_params(ctx)` raises `ValueError`. This validation runs as part of the `__debug__` checks that `get_params` already performs.\n- Help output: an option with `conflicts_with` adds `conflicts with X` to its bracketed help extras, and an option with `requires` adds `requires Y`. X and Y list the referenced parameters, joined with `, `. Each one is shown as the first declared option string of the referenced option (e.g. `--table`), or the metavar for an argument. These items come after the existing items (env var, default, range, required) and use the same `; ` separator. Examples: `[conflicts with --table]`, `[conflicts with --table, --csv]`, `[requires --user]`, `[default: p; requires --user]`, `[required; conflicts with --table]`.\n- `Option.get_help_extra(ctx)` returns these as the keys `conflicts_with` and `requires`, each a tuple of the display strings described above. The keys are only present when the corresponding list is non-empty.\n\n## Interface\n```python\nclick.Option(param_decls=None, ..., *, conflicts_with: collections.abc.Sequence[str] = (), requires: collections.abc.Sequence[str] = (), **attrs)\n```\n```python\nclick.Option.conflicts_with: tuple[str, ...]\n```\n```python\nclick.Option.requires: tuple[str, ...]\n```\n```python\nclick.types.OptionHelpExtra gains optional keys 'conflicts_with: tuple[str, ...]' and 'requires: tuple[str, ...]'\n```\n\n## Examples\n- @click.command()\n@click.option('--json', is_flag=True, conflicts_with=['table'])\n@click.option('--table', is_flag=True)\ndef cli(json, table): ...\n# cli --json --table  -> exit 2, \"Error: Option '--json' cannot be used with '--table'.\"\n- @click.command()\n@click.option('--password', requires=['user'])\n@click.option('--user')\ndef cli(password, user): ...\n# cli --password x  -> exit 2, \"Error: Option '--password' requires '--user'.\"\n# cli --password x --user bob  -> ok\n- # help: '--json  Output JSON.  [conflicts with --table]'\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Hidden tests\n```python\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_each_alone_ok\ndef test_conflict_each_alone_ok(runner):\n    cli = _conflict_cli()\n    result = runner.invoke(cli, [\"--json\"])\n    assert result.exit_code == 0\n    assert result.output == \"json=True table=False\\n\"\n    result = runner.invoke(cli, [\"--table\"])\n    assert result.exit_code == 0\n    assert result.output == \"json=False table=True\\n\"\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_raises\ndef test_conflict_raises(runner):\n    result = runner.invoke(_conflict_cli(), [\"--json\", \"--table\"])\n    assert result.exit_code == 2\n    assert \"Option '--json' cannot be used with '--table'.\" in result.output\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_conflict_standalone_false_raises_usage_error\ndef test_conflict_standalone_false_raises_usage_error():\n    with pytest.raises(click.UsageError, match=\"cannot be used with\"):\n        _conflict_cli().main([\"--json\", \"--table\"], standalone_mode=False)\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_default_does_not_trigger_conflict\ndef test_default_does_not_trigger_conflict(runner):\n    @click.command()\n    @click.option(\"--json\", is_flag=True, conflicts_with=[\"table\"])\n    @click.option(\"--table\", default=\"plain\")\n    def cli(json, table):\n        click.echo(f\"{json} {table}\")\n\n    result = runner.invoke(cli, [\"--json\"])\n    assert result.exit_code == 0\n    assert result.output == \"True plain\\n\"\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_default_map_never_triggers\ndef test_default_map_never_triggers(runner):\n    cli = _conflict_cli()\n    result = runner.invoke(cli, [\"--json\"], default_map={\"table\": True})\n    assert result.exit_code == 0, result.output\n    result = runner.invoke(cli, [\"--table\"], default_map={\"json\": True})\n    assert result.exit_code == 0, result.output\n\n    rcli = _requires_cli()\n    result = runner.invoke(rcli, [], default_map={\"password\": \"x\"})\n    assert result.exit_code == 0, result.output\n    result = runner.invoke(rcli, [\"--password\", \"x\"], default_map={\"user\": \"bob\"})\n    assert result.exit_code == 2\n    assert \"Option '--password' requires '--user'.\" in result.output\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_envvar_satisfies_requires\ndef test_envvar_satisfies_requires(runner):\n    cli = _requires_cli(envvar=\"APP_USER\")\n    result = runner.invoke(cli, [\"--password\", \"x\"], env={\"APP_USER\": \"bob\"})\n    assert result.exit_code == 0\n    assert result.output == \"password=x user=bob\\n\"\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_envvar_triggers_conflict_with_hint\ndef test_envvar_triggers_conflict_with_hint(runner):\n    cli = _conflict_cli(envvar=\"JSON\", show_envvar=True)\n    result = runner.invoke(cli, [\"--table\"], env={\"JSON\": \"1\"})\n    assert result.exit_code == 2\n    assert (\n        \"Option '--json' (env var: 'JSON') cannot be used with '--table'.\"\n        in result.output\n    )\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_get_help_extra_keys\ndef test_get_help_extra_keys():\n    @click.command()\n    @click.option(\"--json\", is_flag=True, conflicts_with=[\"table\"], requires=[\"user\"])\n    @click.option(\"--table\", is_flag=True)\n    @click.option(\"--user\")\n    @click.option(\"--other\")\n    def cli(**kwargs):\n        pass\n\n    ctx = click.Context(cli)\n    json_opt = next(p for p in cli.params if p.name == \"json\")\n    extra = json_opt.get_help_extra(ctx)\n    assert extra[\"conflicts_with\"] == (\"--table\",)\n    assert extra[\"requires\"] == (\"--user\",)\n    other = next(p for p in cli.params if p.name == \"other\")\n    other_extra = other.get_help_extra(ctx)\n    assert \"conflicts_with\" not in other_extra\n    assert \"requires\" not in other_extra\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_help_order_after_required\ndef test_help_order_after_required(runner):\n    @click.command()\n    @click.option(\"--name\", required=True, conflicts_with=[\"table\"])\n    @click.option(\"--table\", is_flag=True)\n    def cli(name, table):\n        pass\n\n    result = runner.invoke(cli, [\"--help\"])\n    assert \"[required; conflicts with --table]\" in result.output\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_help_shows_relations\ndef test_help_shows_relations(runner):\n    @click.command()\n    @click.option(\"--json\", is_flag=True, help=\"Out.\", conflicts_with=[\"table\", \"csv\"])\n    @click.option(\"--table\", is_flag=True)\n    @click.option(\"--csv\", is_flag=True)\n    @click.option(\"--password\", default=\"p\", show_default=True, requires=[\"user\"])\n    @click.option(\"--user\")\n    def cli(**kwargs):\n        pass\n\n    result = runner.invoke(cli, [\"--help\"])\n    assert result.exit_code == 0\n    assert \"Out.  [conflicts with --table, --csv]\" in result.output\n    assert \"[default: p; requires --user]\" in result.output\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_option_attributes\ndef test_option_attributes():\n    opt = click.Option([\"--a\"], conflicts_with=[\"b\", \"c\"], requires=[\"d\"])\n    assert opt.conflicts_with == (\"b\", \"c\")\n    assert opt.requires == (\"d\",)\n    plain = click.Option([\"--x\"])\n    assert plain.conflicts_with == ()\n    assert plain.requires == ()\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_prompt_value_triggers_conflict\ndef test_prompt_value_triggers_conflict(runner):\n    @click.command()\n    @click.option(\"--name\", prompt=True, conflicts_with=[\"table\"])\n    @click.option(\"--table\", is_flag=True)\n    def cli(name, table):\n        click.echo(f\"{name} {table}\")\n\n    result = runner.invoke(cli, [\"--table\"], input=\"bob\\n\")\n    assert result.exit_code == 2\n    assert \"Option '--name' cannot be used with '--table'.\" in result.output\n\n    result = runner.invoke(cli, [], input=\"bob\\n\")\n    assert result.exit_code == 0\n    assert \"bob False\" in result.output\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_default_does_not_satisfy\ndef test_requires_default_does_not_satisfy(runner):\n    result = runner.invoke(_requires_cli(default=\"admin\"), [\"--password\", \"x\"])\n    assert result.exit_code == 2\n    assert \"Option '--password' requires '--user'.\" in result.output\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_missing_raises\ndef test_requires_missing_raises(runner):\n    result = runner.invoke(_requires_cli(), [\"--password\", \"x\"])\n    assert result.exit_code == 2\n    assert \"Option '--password' requires '--user'.\" in result.output\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_requires_satisfied\ndef test_requires_satisfied(runner):\n    result = runner.invoke(_requires_cli(), [\"--password\", \"x\", \"--user\", \"bob\"])\n    assert result.exit_code == 0\n    assert result.output == \"password=x user=bob\\n\"\n    result = runner.invoke(_requires_cli(), [])\n    assert result.exit_code == 0\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_resilient_parsing_skips_checks\ndef test_resilient_parsing_skips_checks():\n    cli = _conflict_cli()\n    ctx = cli.make_context(\"cli\", [\"--json\", \"--table\"], resilient_parsing=True)\n    assert ctx.params[\"json\"] is True\n    assert ctx.params[\"table\"] is True\n\n    rcli = _requires_cli()\n    ctx = rcli.make_context(\"cli\", [\"--password\", \"x\"], resilient_parsing=True)\n    assert ctx.params[\"password\"] == \"x\"\n\n\n# tests/test_tf_declarative-conflicts-with-requires-betw.py::test_unknown_name_raises_value_error\ndef test_unknown_name_raises_value_error():\n    @click.command()\n    @click.option(\"--json\", is_flag=True, conflicts_with=[\"tabel\"])\n    def cli(json):\n        pass\n\n    with pytest.raises(ValueError):\n        cli.get_params(click.Context(cli))\n\n    @click.command()\n    @click.option(\"--password\", requires=[\"usr\"])\n    def cli2(password):\n        pass\n\n    with pytest.raises(ValueError):\n        cli2.get_params(click.Context(cli2))\n\n```\n\nAudit every assertion above.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "assertions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "test": {
+       "type": "string"
+      },
+      "assertion": {
+       "type": "string",
+       "description": "the assert / raises line, abbreviated"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "supported",
+        "unsupported"
+       ]
+      },
+      "quote": {
+       "type": "string"
+      },
+      "missing": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "test",
+      "assertion",
+      "verdict",
+      "quote",
+      "missing"
+     ]
+    }
+   }
+  },
+  "required": [
+   "assertions"
+  ]
+ },
+ "salt": "v2:",
+ "output": {
+  "assertions": [
+   {
+    "test": "test_conflict_each_alone_ok",
+    "assertion": "exit_code == 0 / output json=True table=False (and reverse)",
+    "verdict": "supported",
+    "quote": "if an explicitly set option lists a name in `conflicts_with` and that parameter is also explicitly set, a `click.UsageError` is raised",
+    "missing": ""
+   },
+   {
+    "test": "test_conflict_raises",
+    "assertion": "exit_code == 2",
+    "verdict": "supported",
+    "quote": "In standalone mode these errors behave like any usage error: exit code 2, with the message printed.",
+    "missing": ""
+   },
+   {
+    "test": "test_conflict_raises",
+    "assertion": "\"Option '--json' cannot be used with '--table'.\" in output",
+    "verdict": "supported",
+    "quote": "For example: `Option '--json' cannot be used with '--table'.`",
+    "missing": ""
+   },
+   {
+    "test": "test_conflict_standalone_false_raises_usage_error",
+    "assertion": "pytest.raises(click.UsageError, match='cannot be used with')",
+    "verdict": "supported",
+    "quote": "With `standalone_mode=False` the `UsageError` propagates.",
+    "missing": ""
+   },
+   {
+    "test": "test_default_does_not_trigger_conflict",
+    "assertion": "exit_code == 0; output == 'True plain\\n'",
+    "verdict": "supported",
+    "quote": "Values from the parameter's default or from `default_map` are never explicit.",
+    "missing": ""
+   },
+   {
+    "test": "test_default_map_never_triggers",
+    "assertion": "conflict cli with default_map exit_code == 0 (both)",
+    "verdict": "supported",
+    "quote": "Options whose value came from a default or `default_map` trigger neither rule.",
+    "missing": ""
+   },
+   {
+    "test": "test_default_map_never_triggers",
+    "assertion": "requires cli default_map password exit_code == 0",
+    "verdict": "supported",
+    "quote": "Options whose value came from a default or `default_map` trigger neither rule.",
+    "missing": ""
+   },
+   {
+    "test": "test_default_map_never_triggers",
+    "assertion": "default_map user -> exit 2 and requires message",
+    "verdict": "supported",
+    "quote": "that parameter is not explicitly set (missing, or sourced from its default or `default_map`), a `click.UsageError` is raised with the message `Option {hint} requires {other_hint}.`",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_satisfies_requires",
+    "assertion": "exit_code == 0; output == 'password=x user=bob\\n'",
+    "verdict": "supported",
+    "quote": "A required parameter given through an environment variable satisfies `requires`.",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_triggers_conflict_with_hint",
+    "assertion": "exit_code == 2",
+    "verdict": "supported",
+    "quote": "In standalone mode these errors behave like any usage error: exit code 2",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_triggers_conflict_with_hint",
+    "assertion": "\"Option '--json' (env var: 'JSON') cannot be used with '--table'.\" in output",
+    "verdict": "supported",
+    "quote": "e.g. `Option '--json' (env var: 'JSON') cannot be used with '--table'.`",
+    "missing": ""
+   },
+   {
+    "test": "test_get_help_extra_keys",
+    "assertion": "extra['conflicts_with'] == ('--table',)",
+    "verdict": "supported",
+    "quote": "`Option.get_help_extra(ctx)` returns these as the keys `conflicts_with` and `requires`, each a tuple of the display strings described above.",
+    "missing": ""
+   },
+   {
+    "test": "test_get_help_extra_keys",
+    "assertion": "extra['requires'] == ('--user',)",
+    "verdict": "supported",
+    "quote": "`Option.get_help_extra(ctx)` returns these as the keys `conflicts_with` and `requires`, each a tuple of the display strings described above.",
+    "missing": ""
+   },
+   {
+    "test": "test_get_help_extra_keys",
+    "assertion": "'conflicts_with' not in other_extra / 'requires' not in other_extra",
+    "verdict": "supported",
+    "quote": "The keys are only present when the corresponding list is non-empty.",
+    "missing": ""
+   },
+   {
+    "test": "test_help_order_after_required",
+    "assertion": "'[required; conflicts with --table]' in output",
+    "verdict": "supported",
+    "quote": "`[required; conflicts with --table]`",
+    "missing": ""
+   },
+   {
+    "test": "test_help_shows_relations",
+    "assertion": "exit_code == 0",
+    "verdict": "supported",
+    "quote": "Help output: an option with `conflicts_with` adds `conflicts with X` to its bracketed help extras",
+    "missing": ""
+   },
+   {
+    "test": "test_help_shows_relations",
+    "assertion": "'Out.  [conflicts with --table, --csv]' in output",
+    "verdict": "supported",
+    "quote": "`[conflicts with --table, --csv]`",
+    "missing": ""
+   },
+   {
+    "test": "test_help_shows_relations",
+    "assertion": "'[default: p; requires --user]' in output",
+    "verdict": "supported",
+    "quote": "`[default: p; requires --user]`",
+    "missing": ""
+   },
+   {
+    "test": "test_option_attributes",
+    "assertion": "opt.conflicts_with == ('b','c'); opt.requires == ('d',)",
+    "verdict": "supported",
+    "quote": "They are stored on the option as tuples in the attributes `conflicts_with` and `requires` (default `()`).",
+    "missing": ""
+   },
+   {
+    "test": "test_option_attributes",
+    "assertion": "plain.conflicts_with == (); plain.requires == ()",
+    "verdict": "supported",
+    "quote": "They are stored on the option as tuples in the attributes `conflicts_with` and `requires` (default `()`).",
+    "missing": ""
+   },
+   {
+    "test": "test_prompt_value_triggers_conflict",
+    "assertion": "exit_code == 2 and \"Option '--name' cannot be used with '--table'.\" in output",
+    "verdict": "supported",
+    "quote": "A parameter is explicitly set when its value source (`ctx.get_parameter_source(name)`) is COMMANDLINE, ENVIRONMENT or PROMPT",
+    "missing": ""
+   },
+   {
+    "test": "test_prompt_value_triggers_conflict",
+    "assertion": "exit_code == 0 and 'bob False' in output",
+    "verdict": "supported",
+    "quote": "Values from the parameter's default or from `default_map` are never explicit.",
+    "missing": ""
+   },
+   {
+    "test": "test_requires_default_does_not_satisfy",
+    "assertion": "exit_code == 2 and requires message",
+    "verdict": "supported",
+    "quote": "that parameter is not explicitly set (missing, or sourced from its default or `default_map`)",
+    "missing": ""
+   },
+   {
+    "test": "test_requires_missing_raises",
+    "assertion": "exit_code == 2 and \"Option '--password' requires '--user'.\" in output",
+    "verdict": "supported",
+    "quote": "e.g. `Option '--password' requires '--user'.`",
+    "missing": ""
+   },
+   {
+    "test": "test_requires_satisfied",
+    "assertion": "exit_code == 0; output == 'password=x user=bob\\n'",
+    "verdict": "supported",
+    "quote": "# cli --password x --user bob  -> ok",
+    "missing": ""
+   },
+   {
+    "test": "test_requires_satisfied",
+    "assertion": "[] -> exit_code == 0",
+    "verdict": "supported",
+    "quote": "They only apply to an option that is itself explicitly set.",
+    "missing": ""
+   },
+   {
+    "test": "test_resilient_parsing_skips_checks",
+    "assertion": "ctx.params['json'] is True; ctx.params['table'] is True",
+    "verdict": "supported",
+    "quote": "When resilient parsing is enabled (e.g. `make_context(..., resilient_parsing=True)`, as used by shell completion), the conflict and requires checks are skipped entirely.",
+    "missing": ""
+   },
+   {
+    "test": "test_resilient_parsing_skips_checks",
+    "assertion": "ctx.params['password'] == 'x'",
+    "verdict": "supported",
+    "quote": "the conflict and requires checks are skipped entirely.",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_name_raises_value_error",
+    "assertion": "pytest.raises(ValueError) for conflicts_with and requires unknown names",
+    "verdict": "supported",
+    "quote": "If any name in `conflicts_with` or `requires` does not match the name of a parameter of the command, `Command.get_params(ctx)` raises `ValueError`.",
+    "missing": ""
+   }
+  ]
+ },
+ "cost_usd": 0.10606399999999999,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

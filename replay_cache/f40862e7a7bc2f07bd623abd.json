@@ -1,0 +1,241 @@
+{
+ "model": "opus",
+ "system": "You audit coding-task specifications against the hidden tests that will grade them.\nAssume you have NEVER seen this library: ignore anything you know about it. The engineer\ndoing the task knows only the instruction text plus the code already in the repo.\n\nFor EACH assert (or pytest.raises / expected exception) in the tests, decide:\n- supported: the instruction text states this behaviour (the value, format, exception type,\n  default, boundary rule, name...), or it follows by plain logic from stated rules.\n  Give the exact supporting text from the instruction in \"quote\", copied character for character\n  (a short contiguous excerpt is best).\n- unsupported: the engineer would have to guess or use outside knowledge of this library.\n  Put \"\" in quote and say what is missing.\nCalling, constructing or importing the function named in the Interface section is always supported.\nBe strict and literal.",
+ "prompt": "## Instruction\n# Unique-value Choice for repeated options and variadic arguments\n\nSome CLIs accept a choice option several times, e.g. `--format json --format csv`, or a variadic positional argument of choices. Giving the same choice twice is usually a mistake. Users want click to reject it, and want shell completion to stop suggesting choices that were already given. This adds a `unique` flag to `click.Choice` for that.\n\n## Requirements\n- `click.Choice` (also `click.types.Choice`) accepts a new keyword parameter `unique: bool = False` after `case_sensitive`, stored as the `unique` attribute. With the default `False`, behaviour is unchanged: duplicates are accepted and completion suggests every choice.\n- When `unique=True` and the parameter takes several values (an option with `multiple=True`, or a parameter with `nargs=-1` or `nargs>1`), the converted values are checked for repeats after type conversion. Two values are the same if `Choice.normalize_choice` gives the same result for both, so `case_sensitive=False` and the context's `token_normalize_func` apply. For `multiple=True` together with `nargs>1`, the values from all groups are combined into one list before checking.\n- A repeated choice raises `click.BadParameter` with the message `{normalized!r} was given more than once.`, where `normalized` is the normalized form of the repeated value (e.g. `'json' was given more than once.`). In standalone mode, the usual output is `Error: Invalid value for '--format': 'json' was given more than once.` with exit code 2. With `case_sensitive=False`, `--format json --format JSON` reports `'json'`.\n- The duplicate check applies wherever the value came from: command line, environment variable (including space-separated envvar values for multiple options), `default_map`, or prompt.\n- When the parameter takes only one value (`nargs=1` and not `multiple`), `unique=True` has no effect on validation or completion.\n- Shell completion: for a `unique=True` Choice on a parameter that takes several values, the suggestions leave out every choice whose normalized form matches a value already parsed from earlier tokens (the partly parsed value in `ctx.params`). This works for repeated options (`--format json --format <TAB>`) and for variadic positional arguments (`cli json <TAB>`). Remaining choices keep their declared order. The duplicate check does not run while completion is parsing (resilient parsing), so completion never fails because of it.\n- `Choice.to_info_dict()` includes the key `unique` (value `True`) alongside `choices` and `case_sensitive` when `unique=True`. When `unique` is `False`, the info dict is unchanged from before (no `unique` key), so existing documentation tooling output stays the same.\n\n## Interface\n```python\nclick.Choice(choices, case_sensitive=True, unique=False)  # also click.types.Choice; attribute `unique: bool`; to_info_dict() gains 'unique': True when unique is enabled\n```\n\n## Examples\n- @click.option('--format', multiple=True, type=click.Choice(['json', 'csv'], unique=True))  -> `--format json --format json` fails with \"Invalid value for '--format': 'json' was given more than once.\"\n- Completion of `cli --format json --format ` with choices ['json', 'csv', 'xml'] and unique=True suggests ['csv', 'xml'].\n- click.Choice(['a'], unique=True).to_info_dict() -> {'choices': ('a',), 'case_sensitive': True, 'unique': True, 'param_type': 'Choice', 'name': 'choice'}\n- click.Choice(['a']).to_info_dict() -> {'choices': ('a',), 'case_sensitive': True, 'param_type': 'Choice', 'name': 'choice'}\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Hidden tests\n```python\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_bad_parameter_raised_non_standalone\ndef test_bad_parameter_raised_non_standalone():\n    with pytest.raises(click.BadParameter, match=\"'csv' was given more than once.\"):\n        _format_cli(unique=True).main(\n            [\"--format\", \"csv\", \"--format\", \"csv\"], standalone_mode=False\n        )\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_case_insensitive_duplicate\ndef test_case_insensitive_duplicate():\n    result = CliRunner().invoke(\n        _format_cli(unique=True, case_sensitive=False),\n        [\"--format\", \"json\", \"--format\", \"JSON\"],\n    )\n    assert result.exit_code == 2\n    assert \"'json' was given more than once.\" in result.output\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_argument_excludes_given\ndef test_completion_argument_excludes_given():\n    cli = Command(\n        \"cli\",\n        params=[\n            Argument([\"formats\"], nargs=-1, type=click.Choice(CHOICES, unique=True))\n        ],\n    )\n    assert _words(cli, [\"json\"], \"\") == [\"csv\", \"xml\"]\n    assert _words(cli, [\"json\", \"csv\"], \"\") == [\"xml\"]\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_case_insensitive_excludes_given\ndef test_completion_case_insensitive_excludes_given():\n    cli = Command(\n        \"cli\",\n        params=[\n            Option(\n                [\"--format\"],\n                multiple=True,\n                type=click.Choice(CHOICES, unique=True, case_sensitive=False),\n            )\n        ],\n    )\n    assert _words(cli, [\"--format\", \"JSON\", \"--format\"], \"\") == [\"csv\", \"xml\"]\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_option_excludes_given\ndef test_completion_option_excludes_given():\n    cli = Command(\n        \"cli\",\n        params=[\n            Option([\"--format\"], multiple=True, type=click.Choice(CHOICES, unique=True))\n        ],\n    )\n    assert _words(cli, [\"--format\", \"json\", \"--format\"], \"\") == [\"csv\", \"xml\"]\n    assert _words(cli, [\"--format\", \"json\", \"--format\", \"xml\", \"--format\"], \"\") == [\n        \"csv\"\n    ]\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_default_allows_duplicates\ndef test_default_allows_duplicates():\n    result = CliRunner().invoke(_format_cli(), [\"--format\", \"json\", \"--format\", \"json\"])\n    assert result.exit_code == 0\n    assert result.output == \"json,json\\n\"\n    assert click.Choice(CHOICES).unique is False\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_default_map_duplicate\ndef test_default_map_duplicate():\n    result = CliRunner().invoke(\n        _format_cli(unique=True), [], default_map={\"fmt\": [\"xml\", \"xml\"]}\n    )\n    assert result.exit_code == 2\n    assert \"'xml' was given more than once.\" in result.output\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_distinct_values_accepted\ndef test_distinct_values_accepted():\n    result = CliRunner().invoke(\n        _format_cli(unique=True), [\"--format\", \"json\", \"--format\", \"csv\"]\n    )\n    assert result.exit_code == 0, result.output\n    assert result.output == \"json,csv\\n\"\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_duplicate_option_rejected\ndef test_duplicate_option_rejected():\n    result = CliRunner().invoke(\n        _format_cli(unique=True), [\"--format\", \"json\", \"--format\", \"json\"]\n    )\n    assert result.exit_code == 2\n    assert \"Invalid value for '--format'\" in result.output\n    assert \"'json' was given more than once.\" in result.output\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_envvar_duplicate\ndef test_envvar_duplicate():\n    @click.command()\n    @click.option(\n        \"--format\",\n        \"fmt\",\n        multiple=True,\n        envvar=\"FMT_VAR\",\n        type=click.Choice(CHOICES, unique=True),\n    )\n    def cli(fmt):\n        click.echo(\",\".join(fmt))\n\n    result = CliRunner().invoke(cli, [], env={\"FMT_VAR\": \"json json\"})\n    assert result.exit_code == 2\n    assert \"'json' was given more than once.\" in result.output\n\n    result = CliRunner().invoke(cli, [], env={\"FMT_VAR\": \"json csv\"})\n    assert result.exit_code == 0\n    assert result.output == \"json,csv\\n\"\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_info_dict\ndef test_info_dict():\n    info = click.Choice([\"a\", \"b\"], unique=True).to_info_dict()\n    assert info[\"unique\"] is True\n    assert info[\"choices\"] == (\"a\", \"b\")\n    assert info[\"case_sensitive\"] is True\n    assert click.Choice([\"a\"], unique=True).unique is True\n    assert \"unique\" not in click.Choice([\"a\"]).to_info_dict()\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_multiple_option_nargs_two_flattened\ndef test_multiple_option_nargs_two_flattened():\n    @click.command()\n    @click.option(\n        \"--pair\", multiple=True, nargs=2, type=click.Choice(CHOICES, unique=True)\n    )\n    def cli(pair):\n        click.echo(repr(pair))\n\n    result = CliRunner().invoke(cli, [\"--pair\", \"json\", \"csv\", \"--pair\", \"csv\", \"xml\"])\n    assert result.exit_code == 2\n    assert \"'csv' was given more than once.\" in result.output\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_nargs_two_argument_duplicate\ndef test_nargs_two_argument_duplicate():\n    @click.command()\n    @click.argument(\"pair\", nargs=2, type=click.Choice(CHOICES, unique=True))\n    def cli(pair):\n        click.echo(\",\".join(pair))\n\n    result = CliRunner().invoke(cli, [\"xml\", \"xml\"])\n    assert result.exit_code == 2\n    assert \"'xml' was given more than once.\" in result.output\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_single_value_option_unaffected\ndef test_single_value_option_unaffected():\n    @click.command()\n    @click.option(\"--format\", \"fmt\", type=click.Choice(CHOICES, unique=True))\n    def cli(fmt):\n        click.echo(fmt)\n\n    result = CliRunner().invoke(cli, [\"--format\", \"json\"])\n    assert result.exit_code == 0\n    assert result.output == \"json\\n\"\n\n    cmd = Command(\n        \"cli\", params=[Option([\"--format\"], type=click.Choice(CHOICES, unique=True))]\n    )\n    assert _words(cmd, [\"--format\", \"json\", \"--format\"], \"\") == CHOICES\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_token_normalize_func_duplicate\ndef test_token_normalize_func_duplicate():\n    @click.command(context_settings={\"token_normalize_func\": str.lower})\n    @click.option(\n        \"--format\", \"fmt\", multiple=True, type=click.Choice(CHOICES, unique=True)\n    )\n    def cli(fmt):\n        click.echo(\",\".join(fmt))\n\n    result = CliRunner().invoke(cli, [\"--format\", \"JSON\", \"--format\", \"json\"])\n    assert result.exit_code == 2\n    assert \"'json' was given more than once.\" in result.output\n\n\n# tests/test_tf_unique-value-choice-for-repeated-options.py::test_variadic_argument_duplicate\ndef test_variadic_argument_duplicate():\n    @click.command()\n    @click.argument(\"formats\", nargs=-1, type=click.Choice(CHOICES, unique=True))\n    def cli(formats):\n        click.echo(\",\".join(formats))\n\n    result = CliRunner().invoke(cli, [\"csv\", \"xml\", \"csv\"])\n    assert result.exit_code == 2\n    assert \"'csv' was given more than once.\" in result.output\n\n    result = CliRunner().invoke(cli, [\"csv\", \"xml\"])\n    assert result.exit_code == 0\n    assert result.output == \"csv,xml\\n\"\n\n```\n\nAudit every assertion above.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "assertions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "test": {
+       "type": "string"
+      },
+      "assertion": {
+       "type": "string",
+       "description": "the assert / raises line, abbreviated"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "supported",
+        "unsupported"
+       ]
+      },
+      "quote": {
+       "type": "string"
+      },
+      "missing": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "test",
+      "assertion",
+      "verdict",
+      "quote",
+      "missing"
+     ]
+    }
+   }
+  },
+  "required": [
+   "assertions"
+  ]
+ },
+ "salt": "v2:",
+ "output": {
+  "assertions": [
+   {
+    "test": "test_bad_parameter_raised_non_standalone",
+    "assertion": "pytest.raises(click.BadParameter, match=\"'csv' was given more than once.\")",
+    "verdict": "supported",
+    "quote": "A repeated choice raises `click.BadParameter` with the message `{normalized!r} was given more than once.`",
+    "missing": ""
+   },
+   {
+    "test": "test_case_insensitive_duplicate",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "with exit code 2",
+    "missing": ""
+   },
+   {
+    "test": "test_case_insensitive_duplicate",
+    "assertion": "\"'json' was given more than once.\" in result.output",
+    "verdict": "supported",
+    "quote": "With `case_sensitive=False`, `--format json --format JSON` reports `'json'`.",
+    "missing": ""
+   },
+   {
+    "test": "test_completion_argument_excludes_given",
+    "assertion": "_words(cli, [\"json\"], \"\") == [\"csv\", \"xml\"]",
+    "verdict": "supported",
+    "quote": "for variadic positional arguments (`cli json <TAB>`). Remaining choices keep their declared order.",
+    "missing": ""
+   },
+   {
+    "test": "test_completion_argument_excludes_given",
+    "assertion": "_words(cli, [\"json\", \"csv\"], \"\") == [\"xml\"]",
+    "verdict": "supported",
+    "quote": "the suggestions leave out every choice whose normalized form matches a value already parsed from earlier tokens",
+    "missing": ""
+   },
+   {
+    "test": "test_completion_case_insensitive_excludes_given",
+    "assertion": "_words(cli, [\"--format\", \"JSON\", \"--format\"], \"\") == [\"csv\", \"xml\"]",
+    "verdict": "supported",
+    "quote": "the suggestions leave out every choice whose normalized form matches a value already parsed from earlier tokens",
+    "missing": ""
+   },
+   {
+    "test": "test_completion_option_excludes_given",
+    "assertion": "_words(... \"--format\", \"json\", \"--format\") == [\"csv\", \"xml\"]",
+    "verdict": "supported",
+    "quote": "Completion of `cli --format json --format ` with choices ['json', 'csv', 'xml'] and unique=True suggests ['csv', 'xml'].",
+    "missing": ""
+   },
+   {
+    "test": "test_completion_option_excludes_given",
+    "assertion": "_words(... json ... xml ... --format) == [\"csv\"]",
+    "verdict": "supported",
+    "quote": "the suggestions leave out every choice whose normalized form matches a value already parsed from earlier tokens",
+    "missing": ""
+   },
+   {
+    "test": "test_default_allows_duplicates",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "With the default `False`, behaviour is unchanged: duplicates are accepted",
+    "missing": ""
+   },
+   {
+    "test": "test_default_allows_duplicates",
+    "assertion": "result.output == \"json,json\\n\"",
+    "verdict": "supported",
+    "quote": "duplicates are accepted and completion suggests every choice.",
+    "missing": ""
+   },
+   {
+    "test": "test_default_allows_duplicates",
+    "assertion": "click.Choice(CHOICES).unique is False",
+    "verdict": "supported",
+    "quote": "accepts a new keyword parameter `unique: bool = False` after `case_sensitive`, stored as the `unique` attribute",
+    "missing": ""
+   },
+   {
+    "test": "test_default_map_duplicate",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "The duplicate check applies wherever the value came from: command line, environment variable (including space-separated envvar values for multiple options), `default_map`, or prompt.",
+    "missing": ""
+   },
+   {
+    "test": "test_default_map_duplicate",
+    "assertion": "\"'xml' was given more than once.\" in result.output",
+    "verdict": "supported",
+    "quote": "`default_map`, or prompt.",
+    "missing": ""
+   },
+   {
+    "test": "test_distinct_values_accepted",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "the converted values are checked for repeats after type conversion",
+    "missing": ""
+   },
+   {
+    "test": "test_distinct_values_accepted",
+    "assertion": "result.output == \"json,csv\\n\"",
+    "verdict": "supported",
+    "quote": "the converted values are checked for repeats after type conversion",
+    "missing": ""
+   },
+   {
+    "test": "test_duplicate_option_rejected",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "with exit code 2",
+    "missing": ""
+   },
+   {
+    "test": "test_duplicate_option_rejected",
+    "assertion": "\"Invalid value for '--format'\" in result.output",
+    "verdict": "supported",
+    "quote": "Error: Invalid value for '--format': 'json' was given more than once.",
+    "missing": ""
+   },
+   {
+    "test": "test_duplicate_option_rejected",
+    "assertion": "\"'json' was given more than once.\" in result.output",
+    "verdict": "supported",
+    "quote": "Error: Invalid value for '--format': 'json' was given more than once.",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_duplicate",
+    "assertion": "exit_code == 2 and \"'json' was given more than once.\" in output",
+    "verdict": "supported",
+    "quote": "environment variable (including space-separated envvar values for multiple options)",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_duplicate",
+    "assertion": "exit_code == 0 and output == \"json,csv\\n\"",
+    "verdict": "supported",
+    "quote": "environment variable (including space-separated envvar values for multiple options)",
+    "missing": ""
+   },
+   {
+    "test": "test_info_dict",
+    "assertion": "info['unique'] is True; choices; case_sensitive; .unique; no 'unique' key when False",
+    "verdict": "supported",
+    "quote": "`Choice.to_info_dict()` includes the key `unique` (value `True`) alongside `choices` and `case_sensitive` when `unique=True`. When `unique` is `False`, the info dict is unchanged from before (no `unique` key)",
+    "missing": ""
+   },
+   {
+    "test": "test_multiple_option_nargs_two_flattened",
+    "assertion": "exit_code == 2 and \"'csv' was given more than once.\" in output",
+    "verdict": "supported",
+    "quote": "For `multiple=True` together with `nargs>1`, the values from all groups are combined into one list before checking.",
+    "missing": ""
+   },
+   {
+    "test": "test_nargs_two_argument_duplicate",
+    "assertion": "exit_code == 2 and \"'xml' was given more than once.\" in output",
+    "verdict": "supported",
+    "quote": "or a parameter with `nargs=-1` or `nargs>1`",
+    "missing": ""
+   },
+   {
+    "test": "test_single_value_option_unaffected",
+    "assertion": "exit_code == 0 and output == \"json\\n\"; _words(...) == CHOICES",
+    "verdict": "supported",
+    "quote": "When the parameter takes only one value (`nargs=1` and not `multiple`), `unique=True` has no effect on validation or completion.",
+    "missing": ""
+   },
+   {
+    "test": "test_token_normalize_func_duplicate",
+    "assertion": "exit_code == 2 and \"'json' was given more than once.\" in output",
+    "verdict": "supported",
+    "quote": "so `case_sensitive=False` and the context's `token_normalize_func` apply",
+    "missing": ""
+   },
+   {
+    "test": "test_variadic_argument_duplicate",
+    "assertion": "exit_code == 2 / 'csv' message; exit 0 / \"csv,xml\\n\"",
+    "verdict": "supported",
+    "quote": "or a parameter with `nargs=-1` or `nargs>1`), the converted values are checked for repeats",
+    "missing": ""
+   }
+  ]
+ },
+ "cost_usd": 0.09886310000000001,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

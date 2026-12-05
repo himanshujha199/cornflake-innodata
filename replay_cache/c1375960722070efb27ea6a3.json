@@ -1,0 +1,95 @@
+{
+ "model": "opus",
+ "system": "You create realistic WRONG implementations to test the strength of a test suite.\nGiven a task spec and the correct solution, produce subtly incorrect variants a competent but careless\nengineer might write: off-by-one, a missed edge case from the spec, wrong default, wrong boundary,\nwrong ordering, wrong exception type. Each variant must violate the spec, still be valid Python, and\nlook plausible. Express each as search/replace edits on the solved code (\"search\" must be an exact,\nunique snippet of the solved file).",
+ "prompt": "## Task spec\n# Add fields.Polymorphic: nested field whose schema is selected by a discriminator\n\nWe store lists of mixed objects such as `{\"type\": \"cat\", ...}` and `{\"type\": \"dog\", ...}`, and each item has to be loaded and dumped with its own schema. `fields.Nested` only accepts one schema, so today we have to write custom fields or pre/post hooks by hand. We'd like a built-in field that reads a discriminator key (by default `\"type\"`), picks the matching schema from a mapping, and handles the discriminator in both directions. It should work for single values and for lists (with errors reported per index). It should also forward `partial` and `unknown` and accept schema classes, schema instances or class-registry names, the same way `Nested` does.\n\n## Requirements\n- Add a public field class `marshmallow.fields.Polymorphic` (also listed in `marshmallow.fields.__all__`). Constructor: `Polymorphic(type_field='type', schemas=None, *, many=False, unknown=None, type_resolver=None, **kwargs)`, where `**kwargs` are the standard Field keyword arguments (e.g. `allow_none`, `required`, `data_key`).\n- `schemas` maps discriminator values to a Schema class, a Schema instance, or a class-registry name (string, resolved like `Nested` resolves string names). If `schemas` is not given, is not a mapping, or is empty, the constructor raises `ValueError`. If `type_resolver` is given but is not callable (e.g. a string), the constructor raises `ValueError`. When a Schema instance is given, its options (such as `only`) are respected for both load and dump. Resolved schema instances are created lazily and cached per discriminator value.\n- Loading (single value, `many=False`): if the input value is not a mapping, a ValidationError with the message `Invalid type.` (error key `type`) is raised, so the schema reports it under the field name, e.g. `{'pet': ['Invalid type.']}`.\n- If the input mapping does not contain the `type_field` key, a ValidationError with error key `required_type` is raised. Its default message is `Missing data for required field '{type_field}'.`, e.g. `{'pet': [\"Missing data for required field 'type'.\"]}` (or `'kind'` when `type_field='kind'`).\n- If the discriminator value is not one of the keys of `schemas`, a ValidationError with error key `invalid_type` is raised. Its default message is `Invalid value for '{type_field}'. Must be one of: {choices}.`, where `choices` is the `str()` of each `schemas` key joined with `', '` in mapping order, e.g. `Invalid value for 'type'. Must be one of: cat, dog.`. Unhashable discriminator values are also treated as invalid.\n- The input is then loaded with the selected schema (with `many=False`). The discriminator key is kept in the input passed to the schema only if the schema declares a loadable field whose data key (its `data_key`, or the field name if no `data_key` is set) equals `type_field`. Otherwise the key is removed before loading, so a schema with the default `unknown=RAISE` does not reject it, and the discriminator does not appear in the loaded result.\n- The `unknown` option of the field (if not None) is passed to the sub-schema's `load`; e.g. with `unknown=EXCLUDE` an extra key is silently dropped, while with the default None the sub-schema's own setting applies (RAISE yields `{'pet': {'extra': ['Unknown field.']}}`). The `partial` argument given to the parent `Schema.load` is forwarded to the sub-schema's `load`.\n- Validation errors from the sub-schema propagate under the field name with the sub-schema's messages, e.g. `{'pet': {'name': ['Missing data for required field.']}}`. The sub-schema's partially valid data is kept as the error's `valid_data`, so the parent error's `valid_data` contains e.g. `{'pet': {'lives': 9}}`.\n- With `many=True`, the input must be a non-string, non-mapping collection, otherwise `Invalid type.` (key `type`) is raised for the whole field, e.g. `{'pets': ['Invalid type.']}`. Each item is processed with the single-value rules above. If any item fails, a ValidationError is raised whose messages map integer item index to that item's messages, e.g. `{'pets': {1: [\"Missing data for required field 'type'.\"], 3: {'name': ['Missing data for required field.']}}}`. Its `valid_data` is a list made of each successfully loaded item (in order), followed in order by the non-None `valid_data` of failed items (items failing with discriminator or type errors contribute nothing). On success, a list of loaded items is returned.\n- Standard Field behaviour still applies, e.g. with `allow_none=True` loading `None` returns `None`.\n- Dumping: a `None` value dumps to `None`. Otherwise the discriminator value of the object is determined by calling `type_resolver(obj)` if it was provided (in which case any `type_field` attribute on the object is ignored). If not, it is read as `type_field` from the object, using the same key/attribute access as the rest of marshmallow, so both dicts and objects work. The object is dumped with the matching schema (`many=False`), and the resolved discriminator value is then written into the output under the `type_field` key (added as the last key if the sub-schema did not produce it). It is always set, replacing any value the sub-schema produced for that key.\n- When dumping, if the discriminator cannot be found on the object or its value is not a key of `schemas`, a `ValueError` is raised.\n- With `many=True`, dumping returns a list with each item dumped by the rules above.\n\n## Interface\n```python\nmarshmallow.fields.Polymorphic(type_field: str = 'type', schemas: Mapping[Any, Schema | type[Schema] | str] | None = None, *, many: bool = False, unknown: str | None = None, type_resolver: Callable[[Any], Any] | None = None, **kwargs)\n```\n\n## Examples\n- Setup used by the following examples: a CatSchema with a required string field `name` and an integer field `lives` (no `type` field); a DogSchema (registered in the class registry under the name 'DogSchema') with a string field `type`, a required string field `name`; and an OwnerSchema with a field `pets` defined as a Polymorphic field with schemas mapping 'cat' to the CatSchema class and 'dog' to the registry name 'DogSchema', and many=True. Then OwnerSchema().load({'pets': [{'type': 'cat', 'name': 'Tom'}, {'type': 'dog', 'name': 'Rex'}]}) returns {'pets': [{'name': 'Tom'}, {'type': 'dog', 'name': 'Rex'}]}\n- With the same OwnerSchema, OwnerSchema().load({'pets': [{'name': 'x'}]}) raises ValidationError with messages {'pets': {0: [\"Missing data for required field 'type'.\"]}}\n- With the same OwnerSchema, OwnerSchema().dump({'pets': [{'type': 'cat', 'name': 'Tom', 'lives': 9}]}) returns {'pets': [{'name': 'Tom', 'lives': 9, 'type': 'cat'}]}\n- With a single-valued Polymorphic field `pet` (type_field='kind', schemas mapping 'cat' to CatSchema), loading {'pet': {'type': 'cat', 'name': 'Tom'}} raises ValidationError with messages {'pet': [\"Missing data for required field 'kind'.\"]}\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Correct solution (unified diff against the starting code)\n```diff\ndiff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py\n--- a/src/marshmallow/fields.py\n+++ b/src/marshmallow/fields.py\n@@ -60,6 +60,7 @@\n     \"Nested\",\n     \"Number\",\n     \"Pluck\",\n+    \"Polymorphic\",\n     \"Raw\",\n     \"Str\",\n     \"String\",\n@@ -717,6 +718,197 @@\n         else:\n             value = {self._field_data_key: value}\n         return self._load(value, partial=partial)\n+\n+\n+class Polymorphic(Field):\n+    \"\"\"A nested field whose schema is selected by a discriminator value.\n+\n+    Example: ::\n+\n+        class CatSchema(Schema):\n+            name = fields.Str()\n+\n+\n+        class DogSchema(Schema):\n+            type = fields.Str()\n+            name = fields.Str()\n+\n+\n+        class OwnerSchema(Schema):\n+            pets = fields.Polymorphic(\n+                schemas={\"cat\": CatSchema, \"dog\": \"DogSchema\"}, many=True\n+            )\n+\n+    On load, the schema is selected by the ``type_field`` key of the input.\n+    The discriminator key is passed to the selected schema only if that schema\n+    declares it; otherwise it is removed before loading.\n+    On dump, the schema is selected by the ``type_field`` key/attribute of the\n+    object (or by ``type_resolver(obj)``) and the discriminator value is written\n+    into the output.\n+\n+    :param type_field: Name of the discriminator key.\n+    :param schemas: Mapping of discriminator values to `Schema <marshmallow.Schema>`\n+        classes, instances or class registry names.\n+    :param many: Whether the field is a collection of objects.\n+    :param unknown: Whether to exclude, include, or raise an error for unknown\n+        fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.\n+    :param type_resolver: Optional callable receiving the object to serialize and\n+        returning its discriminator value.\n+    :param kwargs: The same keyword arguments that :class:`Field` receives.\n+    \"\"\"\n+\n+    #: Default error messages.\n+    default_error_messages = {\n+        \"type\": \"Invalid type.\",\n+        \"required_type\": \"Missing data for required field '{type_field}'.\",\n+        \"invalid_type\": (\n+            \"Invalid value for '{type_field}'. Must be one of: {choices}.\"\n+        ),\n+    }\n+\n+    def __init__(\n+        self,\n+        type_field: str = \"type\",\n+        schemas: typing.Mapping[typing.Any, Schema | SchemaMeta | str] | None = None,\n+        *,\n+        many: bool = False,\n+        unknown: types.UnknownOption | None = None,\n+        type_resolver: typing.Callable[[typing.Any], typing.Any] | None = None,\n+        **kwargs: Unpack[_BaseFieldKwargs],\n+    ):\n+        if not isinstance(schemas, _Mapping) or not schemas:\n+            raise ValueError(\n+                '\"schemas\" must be a non-empty mapping of discriminator values '\n+                \"to schemas.\"\n+            )\n+        if type_resolver is not None and not callable(type_resolver):\n+            raise ValueError('\"type_resolver\" must be a callable.')\n+        self.type_field = type_field\n+        self.schemas = dict(schemas)\n+        self.many = many\n+        self.unknown = unknown\n+        self.type_resolver = type_resolver\n+        self._schema_cache: dict[typing.Any, Schema] = {}\n+        self.choices_text = \", \".join(str(key) for key in self.schemas)\n+        super().__init__(**kwargs)\n+\n+    def _is_known_type(self, type_value: typing.Any) -> bool:\n+        try:\n+            return type_value in self.schemas\n+        except TypeError:\n+            return False\n+\n+    def _resolve_schema(self, type_value: typing.Any) -> Schema:\n+        if type_value in self._schema_cache:\n+            return self._schema_cache[type_value]\n+        # defer the import of `marshmallow.schema` to avoid circular imports\n+        from marshmallow.schema import Schema  # noqa: PLC0415\n+\n+        nested = self.schemas[type_value]\n+        schema: Schema\n+        if isinstance(nested, Schema):\n+            schema = copy.copy(nested)\n+        elif isinstance(nested, type) and issubclass(nested, Schema):\n+            schema = nested()\n+        elif isinstance(nested, str):\n+            schema_class = typing.cast(\n+                \"type[Schema]\", class_registry.get_class(nested, all=False)\n+            )\n+            schema = schema_class()\n+        else:\n+            raise ValueError(\n+                \"`Polymorphic` schemas must be `Schema` classes, instances or \"\n+                f\"class names, not {nested.__class__}.\"\n+            )\n+        self._schema_cache[type_value] = schema\n+        return schema\n+\n+    def _declares_type_field(self, schema: Schema) -> bool:\n+        return any(\n+            (field.data_key if field.data_key is not None else name)\n+            == self.type_field\n+            for name, field in schema.load_fields.items()\n+        )\n+\n+    def _load_one(\n+        self,\n+        value: typing.Any,\n+        partial: bool | types.StrSequenceOrSet | None = None,  # noqa: FBT001\n+    ):\n+        if not isinstance(value, _Mapping):\n+            raise self.make_error(\"type\")\n+        if self.type_field not in value:\n+            raise self.make_error(\"required_type\", type_field=self.type_field)\n+        type_value = value[self.type_field]\n+        if not self._is_known_type(type_value):\n+            raise self.make_error(\n+                \"invalid_type\",\n+                type_field=self.type_field,\n+                choices=self.choices_text,\n+                input=type_value,\n+            )\n+        schema = self._resolve_schema(type_value)\n+        if not self._declares_type_field(schema):\n+            value = {k: v for k, v in value.items() if k != self.type_field}\n+        try:\n+            return schema.load(\n+                value, many=False, unknown=self.unknown, partial=partial\n+            )\n+        except ValidationError as error:\n+            raise ValidationError(\n+                error.messages, valid_data=error.valid_data\n+            ) from error\n+\n+    def _deserialize(\n+        self,\n+        value: typing.Any,\n+        attr: str | None,\n+        data: typing.Mapping[str, typing.Any] | None,\n+        partial: bool | types.StrSequenceOrSet | None = None,  # noqa: FBT001\n+        **kwargs,\n+    ):\n+        if not self.many:\n+            return self._load_one(value, partial=partial)\n+        if not utils.is_collection(value):\n+            raise self.make_error(\"type\")\n+        result = []\n+        errors = {}\n+        for idx, each in enumerate(value):\n+            try:\n+                result.append(self._load_one(each, partial=partial))\n+            except ValidationError as error:\n+                if error.valid_data is not None:\n+                    result.append(error.valid_data)\n+                errors[idx] = error.messages\n+        if errors:\n+            raise ValidationError(errors, valid_data=result)\n+        return result\n+\n+    def _dump_one(self, obj: typing.Any) -> typing.Any:\n+        if self.type_resolver is not None:\n+            type_value = self.type_resolver(obj)\n+        else:\n+            type_value = utils.get_value(obj, self.type_field, missing_)\n+        if type_value is missing_:\n+            raise ValueError(\n+                f\"Unable to determine the '{self.type_field}' discriminator \"\n+                f\"of {obj!r}.\"\n+            )\n+        if not self._is_known_type(type_value):\n+            raise ValueError(\n+                f\"No schema registered for discriminator value {type_value!r}. \"\n+                f\"Must be one of: {self.choices_text}.\"\n+            )\n+        result = self._resolve_schema(type_value).dump(obj, many=False)\n+        result[self.type_field] = type_value\n+        return result\n+\n+    def _serialize(self, value, attr, obj, **kwargs):\n+        if value is None:\n+            return None\n+        if self.many:\n+            return [self._dump_one(each) for each in value]\n+        return self._dump_one(value)\n \n \n class List(Field[list[_InternalT | None]]):\n\n```\n\nProduce 3 distinct wrong variants.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "mutants": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 3,
+    "items": {
+     "type": "object",
+     "properties": {
+      "bug": {
+       "type": "string",
+       "description": "which spec requirement it violates"
+      },
+      "edits": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         },
+         "search": {
+          "type": "string"
+         },
+         "replace": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path",
+         "search",
+         "replace"
+        ]
+       }
+      }
+     },
+     "required": [
+      "bug",
+      "edits"
+     ]
+    }
+   }
+  },
+  "required": [
+   "mutants"
+  ]
+ },
+ "salt": "mutants:marshmallow-feat-polymorphic-nested-field-selec-ec2721",
+ "output": {
+  "mutants": [
+   {
+    "bug": "The check for whether the sub-schema declares the discriminator compares field attribute names and ignores data_key. A field with data_key='type' therefore does not count, so the key gets stripped, and a field named 'type' that has a different data_key wrongly counts.",
+    "edits": [
+     {
+      "path": "src/marshmallow/fields.py",
+      "search": "            (field.data_key if field.data_key is not None else name)\n            == self.type_field",
+      "replace": "            name == self.type_field"
+     }
+    ]
+   },
+   {
+    "bug": "On dump, the discriminator is written with setdefault, so a value the sub-schema already produced is not replaced by the resolved discriminator (the spec says it must always be set).",
+    "edits": [
+     {
+      "path": "src/marshmallow/fields.py",
+      "search": "        result[self.type_field] = type_value\n        return result",
+      "replace": "        result.setdefault(self.type_field, type_value)\n        return result"
+     }
+    ]
+   },
+   {
+    "bug": "With many=True, the parent load's partial argument is not passed on to the sub-schema load for each item.",
+    "edits": [
+     {
+      "path": "src/marshmallow/fields.py",
+      "search": "                result.append(self._load_one(each, partial=partial))",
+      "replace": "                result.append(self._load_one(each))"
+     }
+    ]
+   }
+  ]
+ },
+ "cost_usd": 0.0690601,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

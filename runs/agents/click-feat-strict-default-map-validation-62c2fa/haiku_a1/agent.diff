@@ -1,0 +1,467 @@
+diff --git a/CHANGES.md b/CHANGES.md
+index 9fdc700..a48dcc7 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -1,3 +1,13 @@
++## Version 8.6.0
++
++Unreleased
++
++- Add an opt-in strict mode for {attr}`Context.default_map`, enabled with the new
++  `strict_default_map` context setting. Keys that do not name a parameter, or a
++  subcommand for a group, raise a {exc}`UsageError` that suggests the closest valid
++  key. Subcommand sections are only checked when the subcommand is invoked, so lazily
++  loaded groups do not load their subcommands for validation. Off by default.
++
+ ## Version 8.5.1
+ 
+ Released 2026-11-09
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..61b3200 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -280,6 +280,15 @@ class Context:
+         value is not set, it defaults to the value from the parent
+         context. ``Command.show_default`` overrides this default for the
+         specific command.
++    :param strict_default_map: If enabled, keys in :attr:`default_map` that
++        do not name a parameter of the command (or, for a group, a
++        subcommand) raise a :exc:`UsageError` after the command's parameters
++        are parsed. Subcommand sections are only checked when the
++        subcommand is invoked. If not set, it is inherited from the parent
++        context, or ``False`` if there is no parent.
++
++    .. versionadded:: 8.6
++        The ``strict_default_map`` parameter.
+ 
+     .. versionchanged:: 8.2
+         The ``protected_args`` attribute is deprecated and will be removed in
+@@ -336,6 +345,7 @@ class Context:
+     auto_envvar_prefix: str | None
+     color: bool | None
+     show_default: bool | None
++    strict_default_map: bool
+     _close_callbacks: list[t.Callable[[], t.Any]]
+     _depth: int
+     _parameter_source: dict[str, ParameterSource]
+@@ -360,6 +370,7 @@ class Context:
+         token_normalize_func: t.Callable[[str], str] | None = None,
+         color: bool | None = None,
+         show_default: bool | None = None,
++        strict_default_map: bool | None = None,
+     ) -> None:
+         #: the parent context or `None` if none exists.
+         self.parent = parent
+@@ -507,6 +518,17 @@ class Context:
+         #: Show option default values when formatting help text.
+         self.show_default = show_default
+ 
++        if strict_default_map is None:
++            strict_default_map = (
++                parent.strict_default_map if parent is not None else False
++            )
++
++        #: If ``True``, unknown keys in :attr:`default_map` raise a
++        #: :exc:`UsageError` instead of being silently ignored.
++        #:
++        #: .. versionadded:: 8.6
++        self.strict_default_map = bool(strict_default_map)
++
+         self._close_callbacks = []
+         self._depth = 0
+         self._parameter_source = {}
+@@ -1384,6 +1406,8 @@ class Command:
+             if value is UNSET:
+                 ctx.params[name] = None
+ 
++        self._check_default_map_keys(ctx)
++
+         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:
+             ctx.fail(
+                 ngettext(
+@@ -1397,6 +1421,46 @@ class Command:
+         ctx._opt_prefixes.update(parser._opt_prefixes)
+         return args
+ 
++    def _valid_default_map_keys(self, ctx: Context) -> set[str]:
++        """The keys that may appear in ``ctx.default_map`` without being
++        reported in strict mode. For a command these are its parameter names.
++        """
++        return {param.name for param in self.get_params(ctx) if param.name is not None}
++
++    def _check_default_map_keys(self, ctx: Context) -> None:
++        """In strict mode, raise a :exc:`UsageError` for the first key in
++        ``ctx.default_map`` that is not a valid key for this command. Entries
++        whose value is :data:`UNSET` are ignored.
++
++        :meta private:
++        """
++        if (
++            not ctx.strict_default_map
++            or ctx.resilient_parsing
++            or ctx.default_map is None
++            or ctx.default_map is UNSET
++        ):
++            return
++
++        # Imported here so that importing click does not load difflib.
++        import difflib
++
++        valid = self._valid_default_map_keys(ctx)
++
++        for key, value in ctx.default_map.items():
++            if value is UNSET or key in valid:
++                continue
++
++            message = _("Unknown key {key!r} in default map for {path!r}.").format(
++                key=key, path=ctx.command_path
++            )
++            close = difflib.get_close_matches(str(key), sorted(valid), n=1)
++
++            if close:
++                message += " " + _("Did you mean {name!r}?").format(name=close[0])
++
++            raise UsageError(message, ctx=ctx)
++
+     def invoke(self, ctx: Context) -> t.Any:
+         """Given a context, this invokes the attached callback (if it exists)
+         in the right way.
+@@ -2003,6 +2067,41 @@ class Group(Command):
+                 with formatter.section(_("Commands")):
+                     formatter.write_dl(rows)
+ 
++    def _valid_default_map_keys(self, ctx: Context) -> set[str]:
++        # Subcommand names come from list_commands() only, so that loading
++        # the subcommands is not forced by strict validation.
++        keys = super()._valid_default_map_keys(ctx)
++        keys.update(self.list_commands(ctx))
++        return keys
++
++    def _check_subcommand_default_map(self, ctx: Context, cmd_name: str) -> None:
++        """In strict mode, raise a :exc:`UsageError` if the entry for the
++        subcommand being invoked in ``ctx.default_map`` is not a mapping.
++
++        :meta private:
++        """
++        if (
++            not ctx.strict_default_map
++            or ctx.resilient_parsing
++            or ctx.default_map is None
++            or ctx.default_map is UNSET
++            or cmd_name not in ctx.default_map
++        ):
++            return
++
++        value = ctx.default_map[cmd_name]
++
++        if value is UNSET or isinstance(value, cabc.Mapping):
++            return
++
++        raise UsageError(
++            _(
++                "Value for subcommand {name!r} in default map for {path!r}"
++                " must be a mapping."
++            ).format(name=cmd_name, path=ctx.command_path),
++            ctx=ctx,
++        )
++
+     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+         if not args and self.no_args_is_help and not ctx.resilient_parsing:
+             raise NoArgsIsHelpError(ctx)
+@@ -2047,6 +2146,8 @@ class Group(Command):
+             with ctx:
+                 cmd_name, cmd, args = self.resolve_command(ctx, args)
+                 assert cmd is not None
++                assert cmd_name is not None
++                self._check_subcommand_default_map(ctx, cmd_name)
+                 ctx.invoked_subcommand = cmd_name
+                 super().invoke(ctx)
+                 sub_ctx = cmd.make_context(cmd_name, args, parent=ctx)
+@@ -2069,6 +2170,8 @@ class Group(Command):
+             while args:
+                 cmd_name, cmd, args = self.resolve_command(ctx, args)
+                 assert cmd is not None
++                assert cmd_name is not None
++                self._check_subcommand_default_map(ctx, cmd_name)
+                 sub_ctx = cmd.make_context(
+                     cmd_name,
+                     args,
+diff --git a/tests/test_strict_default_map.py b/tests/test_strict_default_map.py
+new file mode 100644
+index 0000000..f309b50
+--- /dev/null
++++ b/tests/test_strict_default_map.py
+@@ -0,0 +1,273 @@
++from __future__ import annotations
++
++import click
++from click._utils import UNSET
++from click.testing import CliRunner
++
++
++@click.command(context_settings={"strict_default_map": True})
++@click.option("--port", default=80)
++def serve_cli(port):
++    click.echo(f"port={port}")
++
++
++def test_context_default_is_false():
++    cmd = click.Command("cli")
++    ctx = click.Context(cmd)
++    assert ctx.strict_default_map is False
++
++
++def test_context_inherits_from_parent():
++    cmd = click.Command("cli")
++    parent = click.Context(cmd, strict_default_map=True)
++    child = click.Context(cmd, parent=parent, info_name="child")
++    assert child.strict_default_map is True
++
++    parent_off = click.Context(cmd)
++    child_off = click.Context(cmd, parent=parent_off)
++    assert child_off.strict_default_map is False
++
++
++def test_explicit_value_overrides_parent():
++    cmd = click.Command("cli")
++    parent = click.Context(cmd, strict_default_map=True)
++    child = click.Context(cmd, parent=parent, strict_default_map=False)
++    assert child.strict_default_map is False
++
++
++def test_none_is_stored_as_bool():
++    ctx = click.Context(click.Command("cli"), strict_default_map=None)
++    assert ctx.strict_default_map is False
++
++
++def test_context_settings_enable_strict():
++    runner = CliRunner()
++    result = runner.invoke(serve_cli, [], default_map={"prot": 8080})
++    assert result.exit_code == 2
++    assert (
++        "Error: Unknown key 'prot' in default map for 'serve-cli'. "
++        "Did you mean 'port'?" in result.output
++    )
++
++
++def test_keyword_passed_to_invoke_enables_strict():
++    @click.command()
++    @click.option("--port", default=80)
++    def cli(port):
++        click.echo(f"port={port}")
++
++    runner = CliRunner()
++    result = runner.invoke(cli, [], default_map={"prot": 8080})
++    assert result.exit_code == 0
++
++    result = runner.invoke(
++        cli, [], default_map={"prot": 8080}, strict_default_map=True
++    )
++    assert result.exit_code == 2
++    assert "Did you mean 'port'?" in result.output
++
++
++def test_non_strict_ignores_unknown_keys():
++    @click.command()
++    @click.option("--port", default=80)
++    def cli(port):
++        click.echo(f"port={port}")
++
++    result = CliRunner().invoke(cli, [], default_map={"prot": 8080})
++    assert result.exit_code == 0
++    assert result.output == "port=80\n"
++
++
++def test_no_suggestion_when_nothing_close():
++    @click.command(context_settings={"strict_default_map": True})
++    def cli():
++        pass
++
++    result = CliRunner().invoke(cli, [], default_map={"zzzzzz": 1})
++    assert result.exit_code == 2
++    assert "Error: Unknown key 'zzzzzz' in default map for 'cli'." in result.output
++    assert "Did you mean" not in result.output
++
++
++def test_valid_keys_applied_in_strict_mode():
++    result = CliRunner().invoke(serve_cli, [], default_map={"port": 8080})
++    assert result.exit_code == 0
++    assert result.output == "port=8080\n"
++
++
++def test_help_works_with_unknown_keys():
++    result = CliRunner().invoke(
++        serve_cli, ["--help"], default_map={"prot": 8080}
++    )
++    assert result.exit_code == 0
++    assert "Usage:" in result.output
++
++
++def test_resilient_parsing_skips_check():
++    ctx = serve_cli.make_context(
++        "cli", [], default_map={"prot": 1}, resilient_parsing=True
++    )
++    assert ctx.strict_default_map is True
++
++
++def test_unset_entries_are_ignored():
++    result = CliRunner().invoke(serve_cli, [], default_map={"prot": UNSET})
++    assert result.exit_code == 0
++    assert result.output == "port=80\n"
++
++
++def test_no_default_map_is_fine():
++    result = CliRunner().invoke(serve_cli, [])
++    assert result.exit_code == 0
++
++
++@click.group(context_settings={"strict_default_map": True})
++def group_cli():
++    pass
++
++
++@group_cli.command()
++@click.option("--port", default=80)
++def serve(port):
++    click.echo(f"serve port={port}")
++
++
++@group_cli.command()
++@click.option("--name", default="x")
++def other(name):
++    click.echo(f"other name={name}")
++
++
++def test_group_suggests_subcommand_name():
++    result = CliRunner().invoke(group_cli, ["serve"], default_map={"sreve": {}})
++    assert result.exit_code == 2
++    assert (
++        "Error: Unknown key 'sreve' in default map for 'group-cli'. "
++        "Did you mean 'serve'?" in result.output
++    )
++
++
++def test_group_valid_subcommand_section_applied():
++    result = CliRunner().invoke(
++        group_cli, ["serve"], default_map={"serve": {"port": 9000}}
++    )
++    assert result.exit_code == 0
++    assert result.output == "serve port=9000\n"
++
++
++def test_nested_unknown_key_reported_when_invoked():
++    result = CliRunner().invoke(
++        group_cli, ["serve"], default_map={"serve": {"prot": 1}}
++    )
++    assert result.exit_code == 2
++    assert (
++        "Error: Unknown key 'prot' in default map for 'group-cli serve'. "
++        "Did you mean 'port'?" in result.output
++    )
++
++
++def test_nested_unknown_key_not_reported_when_not_invoked():
++    result = CliRunner().invoke(
++        group_cli, ["other"], default_map={"serve": {"prot": 1}}
++    )
++    assert result.exit_code == 0
++    assert result.output == "other name=x\n"
++
++
++def test_non_mapping_subcommand_value_when_invoked():
++    result = CliRunner().invoke(group_cli, ["serve"], default_map={"serve": 5})
++    assert result.exit_code == 2
++    assert (
++        "Error: Value for subcommand 'serve' in default map for 'group-cli' "
++        "must be a mapping." in result.output
++    )
++
++
++def test_non_mapping_subcommand_value_not_invoked_is_ignored():
++    result = CliRunner().invoke(group_cli, ["other"], default_map={"serve": 5})
++    assert result.exit_code == 0
++    assert result.output == "other name=x\n"
++
++
++def test_non_mapping_subcommand_value_chain_mode():
++    @click.group(chain=True, context_settings={"strict_default_map": True})
++    def chained():
++        pass
++
++    @chained.command()
++    @click.option("--port", default=80)
++    def serve(port):
++        click.echo(f"serve port={port}")
++
++    result = CliRunner().invoke(chained, ["serve"], default_map={"serve": 5})
++    assert result.exit_code == 2
++    assert "must be a mapping." in result.output
++
++
++def test_unknown_group_key_reported_before_subcommand_runs():
++    result = CliRunner().invoke(
++        group_cli, ["serve"], default_map={"bogus": {}, "serve": {}}
++    )
++    assert result.exit_code == 2
++    assert "Unknown key 'bogus' in default map for 'group-cli'." in result.output
++
++
++def test_strict_flag_inherited_by_subcommand():
++    @click.group()
++    @click.option("--port", default=80)
++    def cli(port):
++        pass
++
++    @cli.command()
++    def run():
++        click.echo("run")
++
++    result = CliRunner().invoke(
++        cli, ["run"], default_map={"run": {"prot": 1}}, strict_default_map=True
++    )
++    assert result.exit_code == 2
++    assert "Unknown key 'prot' in default map for 'cli run'." in result.output
++
++
++def test_get_command_not_called_during_group_validation():
++    calls: list[str] = []
++
++    class RecordingGroup(click.Group):
++        def get_command(self, ctx, cmd_name):
++            calls.append(cmd_name)
++            return super().get_command(ctx, cmd_name)
++
++    group = RecordingGroup(
++        "cli",
++        commands={"serve": serve_cli, "other": serve_cli},
++        context_settings={"strict_default_map": True},
++    )
++    result = CliRunner().invoke(
++        group, ["serve"], default_map={"serve": {}, "other": {"prot": 1}}
++    )
++    assert result.exit_code == 0
++    # Only the invoked subcommand is loaded; "other" is never looked up,
++    # so its unknown nested key is not reported.
++    assert calls == ["serve"]
++
++
++def test_command_collection_subcommands_are_valid_keys():
++    a = click.Command("a", callback=lambda: click.echo("a"))
++    b = click.Command("b", callback=lambda: click.echo("b"))
++    coll = click.CommandCollection(
++        "cli",
++        sources=[
++            click.Group("g", commands={"a": a}),
++            click.Group("h", commands={"b": b}),
++        ],
++        context_settings={"strict_default_map": True},
++    )
++    runner = CliRunner()
++
++    result = runner.invoke(coll, ["b"], default_map={"a": {}, "b": {}})
++    assert result.exit_code == 0
++    assert result.output == "b\n"
++
++    result = runner.invoke(coll, ["a"], default_map={"zzz": {}})
++    assert result.exit_code == 2
++    assert "Unknown key 'zzz' in default map for 'cli'." in result.output

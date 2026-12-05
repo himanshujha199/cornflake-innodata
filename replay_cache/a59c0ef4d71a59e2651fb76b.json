@@ -1,0 +1,100 @@
+{
+ "model": "opus",
+ "system": "You create realistic WRONG implementations to test the strength of a test suite.\nGiven a task spec and the correct solution, produce subtly incorrect variants a competent but careless\nengineer might write: off-by-one, a missed edge case from the spec, wrong default, wrong boundary,\nwrong ordering, wrong exception type. Each variant must violate the spec, still be valid Python, and\nlook plausible. Express each as search/replace edits on the solved code (\"search\" must be an exact,\nunique snippet of the solved file).",
+ "prompt": "## Task spec\n# Declarative conflicts_with / requires between options\n\nCLI authors keep writing parameter callbacks just to reject combinations like `--json` together with `--table`, or `--password` without `--user`. Those callbacks are repetitive and easy to get wrong. For example, they often fire on default values, or they run before a later option has been processed. I want to declare these relationships directly on the option. Click would then enforce them once all parameters are processed, show them in the help text, and leave defaults and completion alone.\n\n## Requirements\n- `click.Option` accepts two new keyword arguments, `conflicts_with` and `requires`. Each is a sequence of parameter names (the storage name, e.g. `\"table\"`, not the flag `\"--table\"`) and defaults to an empty sequence. They are stored on the option as tuples in the attributes `conflicts_with` and `requires` (default `()`). A single string is treated as one name.\n- Only explicit values count. A parameter is explicitly set when its value source (`ctx.get_parameter_source(name)`) is COMMANDLINE, ENVIRONMENT or PROMPT, i.e. strictly less than `ParameterSource.DEFAULT_MAP`. Values from the parameter's default or from `default_map` are never explicit.\n- The checks run after all of the command's parameters have been processed (including eager parameters and prompts). They only apply to an option that is itself explicitly set. Options whose value came from a default or `default_map` trigger neither rule.\n- Conflicts: if an explicitly set option lists a name in `conflicts_with` and that parameter is also explicitly set, a `click.UsageError` is raised with the message `Option {hint} cannot be used with {other_hint}.`. Both hints come from each parameter's `get_error_hint(ctx)`. For example: `Option '--json' cannot be used with '--table'.` If the option has `show_envvar=True` and an `envvar`, the hint includes it, e.g. `Option '--json' (env var: 'JSON') cannot be used with '--table'.`\n- Requires: if an explicitly set option lists a name in `requires` and that parameter is not explicitly set (missing, or sourced from its default or `default_map`), a `click.UsageError` is raised with the message `Option {hint} requires {other_hint}.`, e.g. `Option '--password' requires '--user'.`. A required parameter given through an environment variable satisfies `requires`.\n- In standalone mode these errors behave like any usage error: exit code 2, with the message printed. With `standalone_mode=False` the `UsageError` propagates.\n- When resilient parsing is enabled (e.g. `make_context(..., resilient_parsing=True)`, as used by shell completion), the conflict and requires checks are skipped entirely.\n- If any name in `conflicts_with` or `requires` does not match the name of a parameter of the command, `Command.get_params(ctx)` raises `ValueError`. This validation runs as part of the `__debug__` checks that `get_params` already performs.\n- Help output: an option with `conflicts_with` adds `conflicts with X` to its bracketed help extras, and an option with `requires` adds `requires Y`. X and Y list the referenced parameters, joined with `, `. Each one is shown as the first declared option string of the referenced option (e.g. `--table`), or the metavar for an argument. These items come after the existing items (env var, default, range, required) and use the same `; ` separator. Examples: `[conflicts with --table]`, `[conflicts with --table, --csv]`, `[requires --user]`, `[default: p; requires --user]`, `[required; conflicts with --table]`.\n- `Option.get_help_extra(ctx)` returns these as the keys `conflicts_with` and `requires`, each a tuple of the display strings described above. The keys are only present when the corresponding list is non-empty.\n\n## Interface\n```python\nclick.Option(param_decls=None, ..., *, conflicts_with: collections.abc.Sequence[str] = (), requires: collections.abc.Sequence[str] = (), **attrs)\n```\n```python\nclick.Option.conflicts_with: tuple[str, ...]\n```\n```python\nclick.Option.requires: tuple[str, ...]\n```\n```python\nclick.types.OptionHelpExtra gains optional keys 'conflicts_with: tuple[str, ...]' and 'requires: tuple[str, ...]'\n```\n\n## Examples\n- @click.command()\n@click.option('--json', is_flag=True, conflicts_with=['table'])\n@click.option('--table', is_flag=True)\ndef cli(json, table): ...\n# cli --json --table  -> exit 2, \"Error: Option '--json' cannot be used with '--table'.\"\n- @click.command()\n@click.option('--password', requires=['user'])\n@click.option('--user')\ndef cli(password, user): ...\n# cli --password x  -> exit 2, \"Error: Option '--password' requires '--user'.\"\n# cli --password x --user bob  -> ok\n- # help: '--json  Output JSON.  [conflicts with --table]'\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Correct solution (unified diff against the starting code)\n```diff\ndiff --git a/src/click/core.py b/src/click/core.py\n--- a/src/click/core.py\n+++ b/src/click/core.py\n@@ -1154,6 +1154,19 @@\n                         stacklevel=3,\n                     )\n \n+            known_names = {param.name for param in params}\n+\n+            for param in params:\n+                if not isinstance(param, Option):\n+                    continue\n+\n+                for name in (*param.conflicts_with, *param.requires):\n+                    if name not in known_names:\n+                        raise ValueError(\n+                            f\"Option {param.name!r} references unknown\"\n+                            f\" parameter {name!r}.\"\n+                        )\n+\n         return params\n \n     def format_usage(self, ctx: Context, formatter: HelpFormatter) -> None:\n@@ -1370,8 +1383,9 @@\n \n         parser = self.make_parser(ctx)\n         opts, args, param_order = parser.parse_args(args=args)\n-\n-        for param in iter_params_for_processing(param_order, self.get_params(ctx)):\n+        params = self.get_params(ctx)\n+\n+        for param in iter_params_for_processing(param_order, params):\n             _, args = param.handle_parse_result(ctx, opts, args)\n \n         # We now have all parameters' values into `ctx.params`, but the data may contain\n@@ -1384,6 +1398,9 @@\n             if value is UNSET:\n                 ctx.params[name] = None\n \n+        if not ctx.resilient_parsing:\n+            self._check_option_relations(ctx, params)\n+\n         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:\n             ctx.fail(\n                 ngettext(\n@@ -1396,6 +1413,51 @@\n         ctx.args = args\n         ctx._opt_prefixes.update(parser._opt_prefixes)\n         return args\n+\n+    def _check_option_relations(\n+        self, ctx: Context, params: cabc.Sequence[Parameter]\n+    ) -> None:\n+        \"\"\"Enforce the ``conflicts_with`` and ``requires`` declarations of\n+        options, once all parameters have been processed. Only explicitly set\n+        values (command line, environment, prompt) are considered.\n+\n+        :meta private:\n+        \"\"\"\n+        by_name: dict[str, Parameter] = {}\n+        for param in params:\n+            by_name.setdefault(param.name, param)\n+\n+        def is_explicit(name: str) -> bool:\n+            source = ctx.get_parameter_source(name)\n+            return source is not None and source < ParameterSource.DEFAULT_MAP\n+\n+        for param in params:\n+            if not isinstance(param, Option):\n+                continue\n+            if not (param.conflicts_with or param.requires):\n+                continue\n+            if not is_explicit(param.name):\n+                continue\n+\n+            for name in param.conflicts_with:\n+                other = by_name.get(name)\n+                if other is not None and is_explicit(name):\n+                    ctx.fail(\n+                        _(\"Option {hint} cannot be used with {other}.\").format(\n+                            hint=param.get_error_hint(ctx),\n+                            other=other.get_error_hint(ctx),\n+                        )\n+                    )\n+\n+            for name in param.requires:\n+                other = by_name.get(name)\n+                if other is not None and not is_explicit(name):\n+                    ctx.fail(\n+                        _(\"Option {hint} requires {other}.\").format(\n+                            hint=param.get_error_hint(ctx),\n+                            other=other.get_error_hint(ctx),\n+                        )\n+                    )\n \n     def invoke(self, ctx: Context) -> t.Any:\n         \"\"\"Given a context, this invokes the attached callback (if it exists)\n@@ -2932,7 +2994,15 @@\n                                context.\n     :param help: the help string.\n     :param hidden: hide this option from help outputs.\n+    :param conflicts_with: Names of parameters that cannot be explicitly set\n+        together with this option. Only values from the command line, an\n+        environment variable or a prompt are considered.\n+    :param requires: Names of parameters that must be explicitly set when\n+        this option is explicitly set.\n     :param attrs: Other command arguments described in :class:`Parameter`.\n+\n+    .. versionchanged:: 8.5.1\n+        Added the ``conflicts_with`` and ``requires`` parameters.\n \n     .. versionchanged:: 8.4.0\n         Non-basic ``flag_value`` types (not ``str``, ``int``, ``float``, or\n@@ -2979,6 +3049,8 @@\n     show_default: bool | str | None\n     show_choices: bool\n     show_envvar: bool\n+    conflicts_with: tuple[str, ...]\n+    requires: tuple[str, ...]\n \n     def __init__(\n         self,\n@@ -2999,6 +3071,8 @@\n         show_choices: bool = True,\n         show_envvar: bool = False,\n         deprecated: bool | str = False,\n+        conflicts_with: cabc.Sequence[str] = (),\n+        requires: cabc.Sequence[str] = (),\n         **attrs: t.Any,\n     ) -> None:\n         super().__init__(\n@@ -3053,6 +3127,14 @@\n         self.show_default = show_default\n         self.show_choices = show_choices\n         self.show_envvar = show_envvar\n+\n+        if isinstance(conflicts_with, str):\n+            conflicts_with = (conflicts_with,)\n+        if isinstance(requires, str):\n+            requires = (requires,)\n+\n+        self.conflicts_with = tuple(conflicts_with)\n+        self.requires = tuple(requires)\n \n         # Phase 5: validate. Raises on illegal kwarg combinations.\n         self._validate(prompt, deprecated)\n@@ -3413,6 +3495,16 @@\n             extra_items.append(extra[\"range\"])\n         if \"required\" in extra:\n             extra_items.append(_(extra[\"required\"]))\n+        if \"conflicts_with\" in extra:\n+            extra_items.append(\n+                _(\"conflicts with {names}\").format(\n+                    names=\", \".join(extra[\"conflicts_with\"])\n+                )\n+            )\n+        if \"requires\" in extra:\n+            extra_items.append(\n+                _(\"requires {names}\").format(names=\", \".join(extra[\"requires\"]))\n+            )\n \n         if extra_items:\n             extra_str = \"; \".join(extra_items)\n@@ -3501,7 +3593,40 @@\n         if self.required:\n             extra[\"required\"] = \"required\"\n \n+        if self.conflicts_with:\n+            extra[\"conflicts_with\"] = self._related_labels(ctx, self.conflicts_with)\n+\n+        if self.requires:\n+            extra[\"requires\"] = self._related_labels(ctx, self.requires)\n+\n         return extra\n+\n+    def _related_labels(\n+        self, ctx: Context, names: cabc.Sequence[str]\n+    ) -> tuple[str, ...]:\n+        \"\"\"Map parameter names to their display label for help text: the first\n+        declared option string for options, the metavar for arguments.\n+        \"\"\"\n+        labels = []\n+\n+        for name in names:\n+            label = name\n+\n+            for param in ctx.command.params:\n+                if param.name != name:\n+                    continue\n+\n+                if isinstance(param, Option):\n+                    decls = param.opts or param.secondary_opts\n+                    if decls:\n+                        label = decls[0]\n+                else:\n+                    label = param.make_metavar(ctx)\n+                break\n+\n+            labels.append(label)\n+\n+        return tuple(labels)\n \n     def prompt_for_value(self, ctx: Context) -> t.Any:\n         \"\"\"This is an alternative flow that can be activated in the full\ndiff --git a/src/click/types.py b/src/click/types.py\n--- a/src/click/types.py\n+++ b/src/click/types.py\n@@ -1435,3 +1435,5 @@\n     default: str\n     range: str\n     required: str\n+    conflicts_with: tuple[str, ...]\n+    requires: tuple[str, ...]\n\n```\n\nProduce 3 distinct wrong variants.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "mutants": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 3,
+    "items": {
+     "type": "object",
+     "properties": {
+      "bug": {
+       "type": "string",
+       "description": "which spec requirement it violates"
+      },
+      "edits": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         },
+         "search": {
+          "type": "string"
+         },
+         "replace": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path",
+         "search",
+         "replace"
+        ]
+       }
+      }
+     },
+     "required": [
+      "bug",
+      "edits"
+     ]
+    }
+   }
+  },
+  "required": [
+   "mutants"
+  ]
+ },
+ "salt": "mutants:click-feat-declarative-conflicts-with-req-3b5c0d",
+ "output": {
+  "mutants": [
+   {
+    "bug": "Values from default_map are treated as explicit (uses <= DEFAULT_MAP instead of strictly less than), so default_map values trigger conflicts and satisfy requires",
+    "edits": [
+     {
+      "path": "src/click/core.py",
+      "search": "return source is not None and source < ParameterSource.DEFAULT_MAP",
+      "replace": "return source is not None and source <= ParameterSource.DEFAULT_MAP"
+     }
+    ]
+   },
+   {
+    "bug": "Conflict/requires checks are not skipped under resilient parsing (shell completion)",
+    "edits": [
+     {
+      "path": "src/click/core.py",
+      "search": "        if not ctx.resilient_parsing:\n            self._check_option_relations(ctx, params)",
+      "replace": "        self._check_option_relations(ctx, params)"
+     }
+    ]
+   },
+   {
+    "bug": "Help extras order wrong: conflicts/requires items are placed before the 'required' item instead of after all existing items",
+    "edits": [
+     {
+      "path": "src/click/core.py",
+      "search": "        if \"required\" in extra:\n            extra_items.append(_(extra[\"required\"]))\n        if \"conflicts_with\" in extra:",
+      "replace": "        if \"conflicts_with\" in extra:"
+     },
+     {
+      "path": "src/click/core.py",
+      "search": "                _(\"requires {names}\").format(names=\", \".join(extra[\"requires\"]))\n            )",
+      "replace": "                _(\"requires {names}\").format(names=\", \".join(extra[\"requires\"]))\n            )\n        if \"required\" in extra:\n            extra_items.append(_(extra[\"required\"]))"
+     }
+    ]
+   }
+  ]
+ },
+ "cost_usd": 0.0656364,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

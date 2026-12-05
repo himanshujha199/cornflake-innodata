@@ -1,0 +1,513 @@
+diff --git a/src/click/testing.py b/src/click/testing.py
+index 58696e9..e0d60f6 100644
+--- a/src/click/testing.py
++++ b/src/click/testing.py
+@@ -6,6 +6,7 @@ import io
+ import os
+ import pdb
+ import shlex
++import shutil
+ import sys
+ import tempfile
+ import typing as t
+@@ -15,6 +16,7 @@ from . import _compat
+ from . import formatting
+ from . import termui
+ from . import utils
++from ._compat import _default_text_stdout
+ from ._compat import _find_binary_reader
+ 
+ if t.TYPE_CHECKING:
+@@ -168,6 +170,7 @@ class _NamedTextIOWrapper(io.TextIOWrapper):
+     _name: str
+     _mode: str
+     _original_fd: int
++    _simulate_tty: bool
+ 
+     def __init__(
+         self,
+@@ -180,6 +183,7 @@ class _NamedTextIOWrapper(io.TextIOWrapper):
+         self._name = name
+         self._mode = mode
+         self._original_fd = -1
++        self._simulate_tty = False
+ 
+     def close(self) -> None:
+         """The buffer this object contains belongs to some other object,
+@@ -189,6 +193,16 @@ class _NamedTextIOWrapper(io.TextIOWrapper):
+         .. versionadded:: 8.3.2
+         """
+ 
++    def isatty(self) -> bool:
++        """Report a terminal when ``CliRunner`` simulates one with ``tty``.
++        Otherwise delegate to the buffer, which is never a terminal.
++
++        .. versionadded:: 8.6.0
++        """
++        if self._simulate_tty:
++            return True
++        return super().isatty()
++
+     def fileno(self) -> int:
+         """Return the file descriptor of the saved original stream when
+         ``CliRunner`` runs in ``fd`` mode. Otherwise delegate to
+@@ -208,6 +222,29 @@ class _NamedTextIOWrapper(io.TextIOWrapper):
+         return self._mode
+ 
+ 
++#: Width reported for the simulated terminal, matching ``FORCED_WIDTH``.
++_TTY_WIDTH = 80
++
++
++def _simulated_get_terminal_size(*args: t.Any, **kwargs: t.Any) -> os.terminal_size:
++    """Stand-in for :func:`shutil.get_terminal_size` during a simulated tty.
++
++    Ignores ``COLUMNS``/``LINES`` and the real terminal, always returning the
++    runner's fixed width.
++    """
++    return os.terminal_size((_TTY_WIDTH, 24))
++
++
++@contextlib.contextmanager
++def _simulated_raw_terminal() -> cabc.Generator[int]:
++    """Stand-in for :func:`click.termui.raw_terminal` during a simulated tty.
++
++    Yields the same sentinel as the Windows implementation and never touches
++    the real terminal's attributes.
++    """
++    yield -1
++
++
+ def make_input_stream(
+     input: str | bytes | t.IO[t.Any] | None, charset: str
+ ) -> t.BinaryIO:
+@@ -336,6 +373,16 @@ class CliRunner:
+         ``1`` and ``2`` via :func:`os.dup2` to a temporary file, also catching
+         output from stale stream references, C extensions, and subprocesses.
+         ``fd`` is not supported on Windows.
++    :param tty: if ``True``, the isolated ``<stdin>``, ``<stdout>`` and
++        ``<stderr>`` report :meth:`~io.IOBase.isatty` as ``True``, so the
++        terminal-only code paths (progress bars, :func:`click.clear`,
++        :func:`click.pause`, pagers) run and their output is captured. The
++        terminal is never touched: the pager never spawns a subprocess, raw
++        mode is a no-op, and the terminal width is fixed at 80 columns.
++        Can be overridden per call with :meth:`invoke`'s ``tty`` argument.
++
++    .. versionadded:: 8.6.0
++        Added the ``tty`` parameter.
+ 
+     .. versionchanged:: 8.4.0
+         Added the ``capture`` parameter. The default ``sys`` mode no longer exposes the
+@@ -355,6 +402,7 @@ class CliRunner:
+     echo_stdin: bool
+     catch_exceptions: bool
+     capture: CaptureMode
++    tty: bool
+ 
+     def __init__(
+         self,
+@@ -363,6 +411,7 @@ class CliRunner:
+         echo_stdin: bool = False,
+         catch_exceptions: bool = True,
+         capture: CaptureMode = "sys",
++        tty: bool = False,
+     ) -> None:
+         if capture not in {"sys", "fd"}:
+             raise ValueError(
+@@ -377,6 +426,7 @@ class CliRunner:
+         self.echo_stdin = echo_stdin
+         self.catch_exceptions = catch_exceptions
+         self.capture = capture
++        self.tty = tty
+ 
+     def get_default_prog_name(self, cli: Command) -> str:
+         """Given a command object it will return the default program name
+@@ -400,6 +450,7 @@ class CliRunner:
+         input: str | bytes | t.IO[t.Any] | None = None,
+         env: cabc.Mapping[str, str | None] | None = None,
+         color: bool = False,
++        tty: bool | None = None,
+     ) -> cabc.Generator[tuple[io.BytesIO, io.BytesIO, io.BytesIO]]:
+         """A context manager that sets up the isolation for invoking of a
+         command line tool.  This sets up `<stdin>` with the given input data
+@@ -413,6 +464,11 @@ class CliRunner:
+         :param env: the environment overrides as dictionary.
+         :param color: whether the output should contain color codes. The
+                       application can still override this explicitly.
++        :param tty: whether the streams should report themselves as terminals.
++                    If :data:`None`, the value from :class:`CliRunner` is used.
++
++        .. versionadded:: 8.6.0
++            The ``tty`` parameter.
+ 
+         .. versionadded:: 8.2
+             An additional output stream is returned, which is a mix of
+@@ -431,6 +487,9 @@ class CliRunner:
+         bytes_input = make_input_stream(input, self.charset)
+         echo_input = None
+ 
++        if tty is None:
++            tty = self.tty
++
+         old_stdin = sys.stdin
+         old_stdout = sys.stdout
+         old_stderr = sys.stderr
+@@ -470,6 +529,10 @@ class CliRunner:
+             errors="backslashreplace",
+         )
+ 
++        text_input._simulate_tty = tty
++        sys.stdout._simulate_tty = tty  # type: ignore[union-attr]
++        sys.stderr._simulate_tty = tty  # type: ignore[union-attr]
++
+         @_pause_echo(echo_input)  # type: ignore
+         def visible_input(prompt: str | None = None) -> str:
+             sys.stdout.write(prompt or "")
+@@ -509,18 +572,49 @@ class CliRunner:
+                 return not default_color
+             return not color
+ 
++        from . import _termui_impl
++
++        def simulated_pager_contextmanager(
++            color: bool | None = None,
++        ) -> t.ContextManager[tuple[t.TextIO, bool | None]]:
++            """Always page to the captured stdout, never to a subprocess.
++
++            Without an explicit ``color``, follow the runner's ``color``
++            argument, as the other output does.
++            """
++            stdout = _default_text_stdout()
++
++            if stdout is None:
++                stdout = io.StringIO()  # type: ignore[assignment]
++
++            return _termui_impl._nullpager(
++                stdout, default_color if color is None else color
++            )
++
+         old_visible_prompt_func = termui.visible_prompt_func
+         old_hidden_prompt_func = termui.hidden_prompt_func
+         old__getchar_func = termui._getchar
+         old_should_strip_ansi = utils.should_strip_ansi  # type: ignore
+         old__compat_should_strip_ansi = _compat.should_strip_ansi
+         old_pdb_init = pdb.Pdb.__init__
++        old_termui_raw_terminal = termui.raw_terminal
++        old_termui_impl_raw_terminal = _termui_impl.raw_terminal
++        old_pager_contextmanager = _termui_impl._pager_contextmanager
++        old_get_terminal_size = shutil.get_terminal_size
+         termui.visible_prompt_func = visible_input
+         termui.hidden_prompt_func = hidden_input
+         termui._getchar = _getchar
+         utils.should_strip_ansi = should_strip_ansi  # type: ignore
+         _compat.should_strip_ansi = should_strip_ansi
+ 
++        if tty:
++            # Each of these would otherwise touch the real terminal or spawn
++            # a subprocess. Restored in ``finally`` below.
++            termui.raw_terminal = _simulated_raw_terminal  # type: ignore[assignment]
++            _termui_impl.raw_terminal = _simulated_raw_terminal  # type: ignore[assignment]
++            _termui_impl._pager_contextmanager = simulated_pager_contextmanager  # type: ignore[assignment]
++            shutil.get_terminal_size = _simulated_get_terminal_size  # type: ignore[assignment]
++
+         def _patched_pdb_init(
+             self: pdb.Pdb,
+             completekey: str = "tab",
+@@ -590,6 +684,10 @@ class CliRunner:
+             utils.should_strip_ansi = old_should_strip_ansi  # type: ignore
+             _compat.should_strip_ansi = old__compat_should_strip_ansi
+             formatting.FORCED_WIDTH = old_forced_width
++            termui.raw_terminal = old_termui_raw_terminal  # type: ignore[assignment]
++            _termui_impl.raw_terminal = old_termui_impl_raw_terminal  # type: ignore[assignment]
++            _termui_impl._pager_contextmanager = old_pager_contextmanager  # type: ignore[assignment]
++            shutil.get_terminal_size = old_get_terminal_size  # type: ignore[assignment]
+             pdb.Pdb.__init__ = old_pdb_init  # type: ignore[method-assign]
+ 
+     def invoke(
+@@ -600,6 +698,7 @@ class CliRunner:
+         env: cabc.Mapping[str, str | None] | None = None,
+         catch_exceptions: bool | None = None,
+         color: bool = False,
++        tty: bool | None = None,
+         **extra: t.Any,
+     ) -> Result:
+         """Invokes a command in an isolated environment.  The arguments are
+@@ -622,6 +721,11 @@ class CliRunner:
+         :param extra: the keyword arguments to pass to :meth:`main`.
+         :param color: whether the output should contain color codes. The
+                       application can still override this explicitly.
++        :param tty: whether the streams should report themselves as terminals.
++                    If :data:`None`, the value from :class:`CliRunner` is used.
++
++        .. versionadded:: 8.6.0
++            The ``tty`` parameter.
+ 
+         .. versionadded:: 8.2
+             The result object has the ``output_bytes`` attribute with
+@@ -662,7 +766,7 @@ class CliRunner:
+             except OSError:
+                 cap_out = cap_err = None
+ 
+-        with self.isolation(input=input, env=env, color=color) as outstreams:
++        with self.isolation(input=input, env=env, color=color, tty=tty) as outstreams:
+             # Point the captured streams' fileno() at the saved (original)
+             # fd so that C-level consumers like faulthandler keep working
+             # while fd 1/2 are redirected to the capture tmpfile.
+diff --git a/tests/test_tty_simulation.py b/tests/test_tty_simulation.py
+new file mode 100644
+index 0000000..feeeee2
+--- /dev/null
++++ b/tests/test_tty_simulation.py
+@@ -0,0 +1,252 @@
++"""Tests for ``CliRunner(tty=...)``, which makes the isolated streams look like
++a terminal so terminal-only code paths run under test."""
++
++from __future__ import annotations
++
++import shutil
++import sys
++
++import pytest
++
++import click
++import click._termui_impl as termui_impl
++from click.testing import CliRunner
++
++
++def _stream_flags() -> str:
++    return f"{sys.stdin.isatty()} {sys.stdout.isatty()} {sys.stderr.isatty()}"
++
++
++def test_runner_tty_defaults_to_false():
++    assert CliRunner().tty is False
++    assert CliRunner(tty=True).tty is True
++
++
++def test_default_streams_are_not_terminals():
++    @click.command()
++    def cli():
++        click.echo(_stream_flags())
++
++    assert CliRunner().invoke(cli).output == "False False False\n"
++
++
++def test_runner_tty_makes_all_streams_terminals():
++    @click.command()
++    def cli():
++        click.echo(_stream_flags())
++
++    assert CliRunner(tty=True).invoke(cli).output == "True True True\n"
++
++
++def test_invoke_tty_overrides_runner_in_both_directions():
++    @click.command()
++    def cli():
++        click.echo(_stream_flags())
++
++    assert CliRunner().invoke(cli, tty=True).output == "True True True\n"
++    assert CliRunner(tty=True).invoke(cli, tty=False).output == (
++        "False False False\n"
++    )
++    # None defers to the runner.
++    assert CliRunner(tty=True).invoke(cli, tty=None).output == "True True True\n"
++
++
++def test_isolation_tty_resolution():
++    runner = CliRunner(tty=True)
++    real_streams = (sys.stdin, sys.stdout, sys.stderr)
++
++    with runner.isolation():
++        assert _stream_flags() == "True True True"
++
++    with runner.isolation(tty=False):
++        assert _stream_flags() == "False False False"
++
++    with CliRunner().isolation(tty=True):
++        assert _stream_flags() == "True True True"
++
++    # The real streams are restored afterwards.
++    assert (sys.stdin, sys.stdout, sys.stderr) == real_streams
++
++
++def test_patches_are_restored_after_tty_invoke():
++    original_size = shutil.get_terminal_size
++    original_raw = click.termui.raw_terminal
++    original_impl_raw = termui_impl.raw_terminal
++    original_pager = termui_impl._pager_contextmanager
++
++    @click.command()
++    def cli():
++        click.echo("x")
++
++    CliRunner(tty=True).invoke(cli)
++
++    assert shutil.get_terminal_size is original_size
++    assert click.termui.raw_terminal is original_raw
++    assert termui_impl.raw_terminal is original_impl_raw
++    assert termui_impl._pager_contextmanager is original_pager
++
++
++def test_progressbar_tty_renders_terminal_form():
++    @click.command()
++    def cli():
++        with click.progressbar(range(3), label="L", width=10) as bar:
++            for _ in bar:
++                pass
++
++    # Escape codes survive only with color=True: echo() strips the ones in
++    # BEFORE_BAR otherwise. AFTER_BAR is written directly, so it always stays.
++    output = CliRunner(tty=True).invoke(cli, color=True).output
++
++    assert termui_impl.BEFORE_BAR in output
++    assert output.endswith(termui_impl.AFTER_BAR)
++
++
++def test_progressbar_without_tty_prints_label_once():
++    @click.command()
++    def cli():
++        with click.progressbar(range(3), label="L") as bar:
++            for _ in bar:
++                pass
++
++    assert CliRunner().invoke(cli).output == "L\n"
++
++
++def test_progressbar_tty_keeps_escape_codes_with_color():
++    @click.command()
++    def cli():
++        with click.progressbar(
++            range(2), label=click.style("L", fg="red"), width=10
++        ) as bar:
++            for _ in bar:
++                pass
++
++    assert "\x1b[31m" in CliRunner(tty=True).invoke(cli, color=True).output
++    assert "\x1b[31m" not in CliRunner(tty=True).invoke(cli, color=False).output
++
++
++def test_progressbar_autowidth_uses_fixed_width_and_ignores_columns(monkeypatch):
++    monkeypatch.setenv("COLUMNS", "20")
++
++    @click.command()
++    def cli():
++        with click.progressbar(
++            range(1),
++            label="L",
++            width=0,
++            show_percent=False,
++            show_eta=False,
++        ) as bar:
++            for _ in bar:
++                pass
++
++    output = CliRunner(tty=True).invoke(cli, color=True).output
++    last_frame = output.split(termui_impl.BEFORE_BAR)[-1]
++
++    assert last_frame == "L  [" + "#" * 75 + "]" + termui_impl.AFTER_BAR
++
++
++def test_clear_tty_with_color_writes_sequence():
++    @click.command()
++    def cli():
++        click.clear()
++
++    result = CliRunner(tty=True).invoke(cli, color=True)
++    assert result.output == "\x1b[2J\x1b[1;1H"
++
++
++def test_clear_tty_without_color_is_stripped():
++    @click.command()
++    def cli():
++        click.clear()
++
++    assert CliRunner(tty=True).invoke(cli).output == ""
++
++
++def test_clear_without_tty_writes_nothing():
++    @click.command()
++    def cli():
++        click.clear()
++
++    assert CliRunner().invoke(cli, color=True).output == ""
++
++
++def test_pause_tty_consumes_one_char_without_echo():
++    @click.command()
++    def cli():
++        click.pause()
++        click.echo(repr(sys.stdin.read()))
++
++    result = CliRunner(tty=True).invoke(cli, input="ab")
++    assert result.output == "Press any key to continue...\n'b'\n"
++
++
++def test_pause_tty_custom_info():
++    @click.command()
++    def cli():
++        click.pause(info="Go")
++
++    assert CliRunner(tty=True).invoke(cli, input="ab").output == "Go\n"
++
++
++def test_pause_without_tty_does_nothing():
++    @click.command()
++    def cli():
++        click.pause()
++        click.echo(repr(sys.stdin.read()))
++
++    assert CliRunner().invoke(cli, input="ab").output == "'ab'\n"
++
++
++def test_pager_tty_never_spawns_subprocess(monkeypatch):
++    def fail(*args, **kwargs):
++        raise AssertionError("pager must not spawn a subprocess")
++
++    monkeypatch.setenv("PAGER", "cat")
++    monkeypatch.setattr(termui_impl, "_pipepager", fail)
++    monkeypatch.setattr(termui_impl, "_tempfilepager", fail)
++
++    @click.command()
++    def cli():
++        click.echo_via_pager("hello")
++
++    assert CliRunner(tty=True).invoke(cli).output == "hello\n"
++
++
++def test_pager_tty_strips_styles_without_color():
++    @click.command()
++    def cli():
++        click.echo_via_pager(click.style("hi", fg="red"))
++
++    assert CliRunner(tty=True).invoke(cli, color=False).output == "hi\n"
++
++
++def test_pager_tty_keeps_styles_with_color():
++    @click.command()
++    def cli():
++        click.echo_via_pager(click.style("hi", fg="red"))
++
++    assert (
++        CliRunner(tty=True).invoke(cli, color=True).output == "\x1b[31mhi\x1b[0m\n"
++    )
++
++
++def test_raw_terminal_tty_yields_sentinel():
++    @click.command()
++    def cli():
++        with click.termui.raw_terminal() as fd:
++            click.echo(fd)
++
++    result = CliRunner(tty=True).invoke(cli)
++    assert result.exception is None
++    assert result.output == "-1\n"
++
++
++@pytest.mark.parametrize("tty", [False, True])
++def test_tty_flag_does_not_leak_into_command_kwargs(tty):
++    @click.command()
++    def cli():
++        click.echo("ok")
++
++    result = CliRunner().invoke(cli, tty=tty)
++    assert result.exception is None
++    assert result.output == "ok\n"

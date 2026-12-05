@@ -1,0 +1,143 @@
+diff --git a/src/click/types.py b/src/click/types.py
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -332,6 +332,7 @@
+     class ChoiceInfoDict(ParamTypeInfoDict, t.Generic[_ValueT_co]):
+         choices: tuple[_ValueT_co, ...]
+         case_sensitive: bool
++        unique: te.NotRequired[bool]
+ else:
+ 
+     class ChoiceInfoDict(ParamTypeInfoDict):
+@@ -352,6 +353,13 @@
+ 
+     :param case_sensitive: Set to false to make choices case
+         insensitive. Defaults to true.
++    :param unique: When used on a parameter accepting several values
++        (``multiple=True`` or ``nargs`` other than 1), reject a choice
++        given more than once and do not suggest already given choices
++        during shell completion. Defaults to false.
++
++    .. versionchanged:: 8.6.0
++        Added the ``unique`` parameter.
+ 
+     .. versionchanged:: 8.4.0
+         Now generic in the choice value type. Parameterize with the type of
+@@ -371,19 +379,79 @@
+ 
+     choices: tuple[_ValueT_co, ...]
+     case_sensitive: bool
++    unique: bool
+ 
+     def __init__(
+-        self, choices: cabc.Iterable[_ValueT_co], case_sensitive: bool = True
++        self,
++        choices: cabc.Iterable[_ValueT_co],
++        case_sensitive: bool = True,
++        unique: bool = False,
+     ) -> None:
+         self.choices = tuple(choices)
+         self.case_sensitive = case_sensitive
++        self.unique = unique
+ 
+     def to_info_dict(self) -> ChoiceInfoDict[_ValueT_co]:
+-        return {
++        info: ChoiceInfoDict[_ValueT_co] = {
+             "choices": self.choices,
+             "case_sensitive": self.case_sensitive,
+             **super().to_info_dict(),
+         }
++
++        if self.unique:
++            info["unique"] = True
++
++        return info
++
++    def _unique_values(self, param: Parameter, value: t.Any) -> list[t.Any] | None:
++        """Return the individual converted choices held by ``value`` when
++        uniqueness applies to ``param``, otherwise ``None``.
++
++        Uniqueness only applies if :attr:`unique` is set and the parameter
++        accepts several values. Groups of ``multiple`` options with
++        ``nargs > 1`` are flattened.
++        """
++        if not self.unique or not (param.multiple or param.nargs != 1):
++            return None
++
++        if not isinstance(value, (tuple, list)):
++            return []
++
++        if param.multiple and param.nargs != 1:
++            return [
++                item
++                for group in value
++                if isinstance(group, (tuple, list))
++                for item in group
++            ]
++
++        return list(value)
++
++    def _check_unique(
++        self, param: Parameter, value: t.Any, ctx: Context | None
++    ) -> None:
++        """Fail if a choice was given more than once for a parameter
++        accepting several values. Values are compared by their normalized
++        form, see :meth:`normalize_choice`.
++        """
++        values = self._unique_values(param, value)
++
++        if not values:
++            return
++
++        seen: set[str] = set()
++
++        for item in values:
++            normed = self.normalize_choice(item, ctx)
++
++            if normed in seen:
++                self.fail(
++                    _("{value!r} was given more than once.").format(value=normed),
++                    param=param,
++                    ctx=ctx,
++                )
++
++            seen.add(normed)
+ 
+     def _normalized_mapping(
+         self, ctx: Context | None = None
+@@ -505,7 +573,19 @@
+         """
+         from click.shell_completion import CompletionItem
+ 
+-        str_choices = [self.normalize_choice(choice, ctx) for choice in self.choices]
++        given: set[str] = set()
++        already = self._unique_values(param, ctx.params.get(param.name))
++
++        if already:
++            given = {self.normalize_choice(item, ctx) for item in already}
++
++        str_choices = [
++            normed
++            for normed in (
++                self.normalize_choice(choice, ctx) for choice in self.choices
++            )
++            if normed not in given
++        ]
+         if self.case_sensitive:
+             matched = (c for c in str_choices if c.startswith(incomplete))
+         else:
+diff --git a/src/click/core.py b/src/click/core.py
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -2661,6 +2661,11 @@
+         else:
+             value = self.type_cast_value(ctx, value)
+ 
++            # Per-item conversion cannot see sibling values, so a unique
++            # Choice is validated here against the whole converted value.
++            if isinstance(self.type, types.Choice) and not ctx.resilient_parsing:
++                self.type._check_unique(self, value, ctx)
++
+         if self.required and self.value_is_missing(value):
+             raise MissingParameter(ctx=ctx, param=self)
+ 

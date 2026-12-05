@@ -1,0 +1,15 @@
+{
+  "task": "marshmallow-feat-alternative-input-keys-for-fie-e926ba",
+  "model": "haiku",
+  "attempt": 0,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.0327,
+  "turns": 29,
+  "duration_s": 111.7,
+  "patch_bytes": 16085,
+  "status": "ok",
+  "error": "",
+  "task_hash": "420be17b7dc24f9b"
+}

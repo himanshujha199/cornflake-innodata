@@ -1,0 +1,468 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..d3c46fe 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -171,6 +171,48 @@ def iter_params_for_processing(
+     return sorted(declaration_order, key=sort_key)
+ 
+ 
++def _is_explicit(ctx: Context, name: str | None) -> bool:
++    """Whether a parameter's value was set by the command line, the environment or a
++    prompt, rather than by its default or the context's ``default_map``.
++    """
++    if name is None:
++        return False
++
++    source = ctx.get_parameter_source(name)
++    return source is not None and source < ParameterSource.DEFAULT_MAP
++
++
++def _check_option_relationships(ctx: Context, params: cabc.Sequence[Parameter]) -> None:
++    """Enforce the ``conflicts_with`` and ``requires`` declared on options.
++
++    Only explicitly set options trigger a rule. Defaults never do, and a value
++    coming from the environment satisfies ``requires``.
++    """
++    for param in params:
++        if not isinstance(param, Option) or not _is_explicit(ctx, param.name):
++            continue
++
++        for other_name in param.conflicts_with:
++            other = next((p for p in params if p.name == other_name), None)
++
++            if other is not None and _is_explicit(ctx, other_name):
++                raise UsageError(
++                    f"Option {param.get_error_hint(ctx)} cannot be used with"
++                    f" {other.get_error_hint(ctx)}.",
++                    ctx=ctx,
++                )
++
++        for other_name in param.requires:
++            other = next((p for p in params if p.name == other_name), None)
++
++            if other is not None and not _is_explicit(ctx, other_name):
++                raise UsageError(
++                    f"Option {param.get_error_hint(ctx)} requires"
++                    f" {other.get_error_hint(ctx)}.",
++                    ctx=ctx,
++                )
++
++
+ class ParameterSource(enum.IntEnum):
+     """This is an :class:`~enum.IntEnum` that indicates the source of a
+     parameter's value.
+@@ -1154,6 +1196,22 @@ class Command:
+                         stacklevel=3,
+                     )
+ 
++            # ``conflicts_with`` and ``requires`` must name real parameters, otherwise
++            # the check would silently never fire.
++            param_names = {param.name for param in params}
++
++            for param in params:
++                if not isinstance(param, Option):
++                    continue
++
++                for ref_name in (*param.conflicts_with, *param.requires):
++                    if ref_name not in param_names:
++                        raise ValueError(
++                            f"{param.get_error_hint(ctx)} refers to parameter"
++                            f" {ref_name!r} in 'conflicts_with' or 'requires', but"
++                            " no parameter of this command has that name."
++                        )
++
+         return params
+ 
+     def format_usage(self, ctx: Context, formatter: HelpFormatter) -> None:
+@@ -1370,10 +1428,16 @@ class Command:
+ 
+         parser = self.make_parser(ctx)
+         opts, args, param_order = parser.parse_args(args=args)
++        params = self.get_params(ctx)
+ 
+-        for param in iter_params_for_processing(param_order, self.get_params(ctx)):
++        for param in iter_params_for_processing(param_order, params):
+             _, args = param.handle_parse_result(ctx, opts, args)
+ 
++        # Relationships are checked once every value, including eager ones and
++        # prompts, has been resolved and its source recorded.
++        if not ctx.resilient_parsing:
++            _check_option_relationships(ctx, params)
++
+         # We now have all parameters' values into `ctx.params`, but the data may contain
+         # the `UNSET` sentinel.
+         # Convert `UNSET` to `None` to ensure that the user doesn't see `UNSET`.
+@@ -2999,6 +3063,9 @@ class Option(Parameter):
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        *,
++        conflicts_with: cabc.Sequence[str] = (),
++        requires: cabc.Sequence[str] = (),
+         **attrs: t.Any,
+     ) -> None:
+         super().__init__(
+@@ -3010,6 +3077,15 @@ class Option(Parameter):
+             **attrs,
+         )
+ 
++        # Names of other parameters (storage names, not flags). A bare string is a
++        # single name, not a sequence of characters.
++        if isinstance(conflicts_with, str):
++            conflicts_with = (conflicts_with,)
++        if isinstance(requires, str):
++            requires = (requires,)
++        self.conflicts_with: tuple[str, ...] = tuple(conflicts_with)
++        self.requires: tuple[str, ...] = tuple(requires)
++
+         # Phase 1: prompt-related attributes. ``_infer_flag_kind`` reads ``self.prompt``
+         # and ``self.prompt_required`` so this must run first.
+         if prompt is True:
+@@ -3413,6 +3489,16 @@ class Option(Parameter):
+             extra_items.append(extra["range"])
+         if "required" in extra:
+             extra_items.append(_(extra["required"]))
++        if "conflicts_with" in extra:
++            extra_items.append(
++                _("conflicts with {names}").format(
++                    names=", ".join(extra["conflicts_with"])
++                )
++            )
++        if "requires" in extra:
++            extra_items.append(
++                _("requires {names}").format(names=", ".join(extra["requires"]))
++            )
+ 
+         if extra_items:
+             extra_str = "; ".join(extra_items)
+@@ -3501,8 +3587,36 @@ class Option(Parameter):
+         if self.required:
+             extra["required"] = "required"
+ 
++        if self.conflicts_with:
++            extra["conflicts_with"] = self._help_names_of(ctx, self.conflicts_with)
++
++        if self.requires:
++            extra["requires"] = self._help_names_of(ctx, self.requires)
++
+         return extra
+ 
++    @staticmethod
++    def _help_names_of(ctx: Context, names: cabc.Sequence[str]) -> tuple[str, ...]:
++        """Describe referenced parameters for help: the first declared option string,
++        or the metavar for an argument.
++        """
++        by_name = {p.name: p for p in ctx.command.get_params(ctx)}
++        labels: list[str] = []
++
++        for name in names:
++            param = by_name.get(name)
++
++            if param is None:
++                labels.append(name)
++            elif isinstance(param, Argument):
++                labels.append(param.make_metavar(ctx))
++            elif isinstance(param, Option) and param.opts:
++                labels.append(param.opts[0])
++            else:
++                labels.append(param.human_readable_name)
++
++        return tuple(labels)
++
+     def prompt_for_value(self, ctx: Context) -> t.Any:
+         """This is an alternative flow that can be activated in the full
+         value processing if a value does not exist.  It will prompt the
+diff --git a/src/click/types.py b/src/click/types.py
+index b6e98a9..be1ee7c 100644
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -1435,3 +1435,5 @@ class OptionHelpExtra(t.TypedDict, total=False):
+     default: str
+     range: str
+     required: str
++    conflicts_with: tuple[str, ...]
++    requires: tuple[str, ...]
+diff --git a/tests/test_option_relationships.py b/tests/test_option_relationships.py
+new file mode 100644
+index 0000000..84b6f1e
+--- /dev/null
++++ b/tests/test_option_relationships.py
+@@ -0,0 +1,278 @@
++import pytest
++
++import click
++from click.testing import CliRunner
++
++
++def make_json_table():
++    @click.command()
++    @click.option("--json", is_flag=True, conflicts_with=["table"])
++    @click.option("--table", is_flag=True)
++    def cli(json, table):
++        click.echo(f"json={json} table={table}")
++
++    return cli
++
++
++def make_password():
++    @click.command()
++    @click.option("--password", requires=["user"])
++    @click.option("--user")
++    def cli(password, user):
++        click.echo(f"password={password} user={user}")
++
++    return cli
++
++
++def test_init_stores_tuples_and_accepts_string():
++    @click.command()
++    @click.option("--a", conflicts_with="b", requires=["c", "d"])
++    @click.option("--b")
++    @click.option("--c")
++    @click.option("--d")
++    def cli(a, b, c, d):
++        pass
++
++    opt = cli.params[0]
++    assert opt.conflicts_with == ("b",)
++    assert opt.requires == ("c", "d")
++    assert cli.params[1].conflicts_with == ()
++    assert cli.params[1].requires == ()
++
++
++def test_conflict_raises_usage_error():
++    runner = CliRunner()
++    result = runner.invoke(make_json_table(), ["--json", "--table"])
++
++    assert result.exit_code == 2
++    assert "Error: Option '--json' cannot be used with '--table'." in result.output
++
++
++def test_conflict_not_triggered_when_only_one_given():
++    runner = CliRunner()
++
++    assert runner.invoke(make_json_table(), ["--json"]).exit_code == 0
++    assert runner.invoke(make_json_table(), ["--table"]).exit_code == 0
++
++
++def test_conflict_ignores_default_of_other_option():
++    # ``--table`` defaults to True, so it is not explicitly set and must not conflict.
++    @click.command()
++    @click.option("--json", is_flag=True, conflicts_with=["table"])
++    @click.option("--table", is_flag=True, default=True)
++    def cli(json, table):
++        click.echo(f"json={json} table={table}")
++
++    result = CliRunner().invoke(cli, ["--json"])
++
++    assert result.exit_code == 0
++    assert "json=True table=True" in result.output
++
++
++def test_conflict_ignores_default_of_option_itself():
++    @click.command()
++    @click.option("--json", is_flag=True, default=True, conflicts_with=["table"])
++    @click.option("--table", is_flag=True)
++    def cli(json, table):
++        click.echo(f"json={json} table={table}")
++
++    result = CliRunner().invoke(cli, ["--table"])
++
++    assert result.exit_code == 0
++    assert "json=True table=True" in result.output
++
++
++def test_conflict_from_default_map_does_not_trigger():
++    cli = make_json_table()
++    ctx_args = {"default_map": {"json": True, "table": True}}
++
++    # Both come from default_map, so neither is explicit.
++    with cli.make_context("cli", [], **ctx_args) as ctx:
++        cli.invoke(ctx)
++
++
++def test_conflict_with_envvar_shows_env_in_hint():
++    @click.command()
++    @click.option(
++        "--json",
++        is_flag=True,
++        envvar="JSON",
++        show_envvar=True,
++        conflicts_with=["table"],
++    )
++    @click.option("--table", is_flag=True)
++    def cli(json, table):
++        pass
++
++    result = CliRunner().invoke(cli, ["--table"], env={"JSON": "1"})
++
++    assert result.exit_code == 2
++    assert (
++        "Option '--json' (env var: 'JSON') cannot be used with '--table'."
++        in result.output
++    )
++
++
++def test_requires_raises_when_missing():
++    result = CliRunner().invoke(make_password(), ["--password", "x"])
++
++    assert result.exit_code == 2
++    assert "Error: Option '--password' requires '--user'." in result.output
++
++
++def test_requires_satisfied():
++    result = CliRunner().invoke(make_password(), ["--password", "x", "--user", "bob"])
++
++    assert result.exit_code == 0
++    assert "password=x user=bob" in result.output
++
++
++def test_requires_satisfied_by_envvar():
++    @click.command()
++    @click.option("--password", requires=["user"])
++    @click.option("--user", envvar="USER_NAME")
++    def cli(password, user):
++        click.echo(f"password={password} user={user}")
++
++    result = CliRunner().invoke(
++        cli, ["--password", "x"], env={"USER_NAME": "bob"}
++    )
++
++    assert result.exit_code == 0
++    assert "password=x user=bob" in result.output
++
++
++def test_requires_not_satisfied_by_default_map():
++    cli = make_password()
++
++    with pytest.raises(click.UsageError, match="requires '--user'"):
++        cli.main(
++            ["--password", "x"],
++            prog_name="cli",
++            standalone_mode=False,
++            default_map={"user": "bob"},
++        )
++
++
++def test_requires_not_triggered_by_default_of_option_itself():
++    @click.command()
++    @click.option("--password", default="p", requires=["user"])
++    @click.option("--user")
++    def cli(password, user):
++        click.echo(f"password={password} user={user}")
++
++    result = CliRunner().invoke(cli, [])
++
++    assert result.exit_code == 0
++    assert "password=p user=None" in result.output
++
++
++def test_standalone_false_propagates_usage_error():
++    cli = make_json_table()
++
++    with pytest.raises(click.UsageError) as exc_info:
++        cli.main(
++            ["--json", "--table"],
++            prog_name="cli",
++            standalone_mode=False,
++        )
++
++    assert "cannot be used with" in exc_info.value.format_message()
++
++
++def test_resilient_parsing_skips_checks():
++    cli = make_password()
++    ctx = cli.make_context("cli", ["--password", "x"], resilient_parsing=True)
++
++    assert ctx.params["password"] == "x"
++    assert ctx.params["user"] is None
++
++
++def test_unknown_name_raises_value_error():
++    @click.command()
++    @click.option("--json", is_flag=True, conflicts_with=["tabel"])
++    @click.option("--table", is_flag=True)
++    def cli(json, table):
++        pass
++
++    with click.Context(cli) as ctx:
++        with pytest.raises(ValueError, match="tabel"):
++            cli.get_params(ctx)
++
++
++def test_unknown_requires_name_raises_value_error():
++    @click.command()
++    @click.option("--password", requires=["usr"])
++    @click.option("--user")
++    def cli(password, user):
++        pass
++
++    with click.Context(cli) as ctx:
++        with pytest.raises(ValueError, match="usr"):
++            cli.get_params(ctx)
++
++
++def test_help_shows_conflicts_and_requires():
++    @click.command()
++    @click.option(
++        "--json", is_flag=True, conflicts_with=["table", "csv"], help="Output JSON."
++    )
++    @click.option("--table", is_flag=True)
++    @click.option("--csv", is_flag=True)
++    @click.option("--password", requires=["user"])
++    @click.option("--user")
++    def cli(json, table, csv, password, user):
++        pass
++
++    result = CliRunner().invoke(cli, ["--help"])
++
++    assert "Output JSON.  [conflicts with --table, --csv]" in result.output
++    assert "[requires --user]" in result.output
++
++
++def test_help_combines_with_default_and_requires():
++    @click.command()
++    @click.option(
++        "--password",
++        default="p",
++        show_default=True,
++        requires=["user"],
++        help="Password.",
++    )
++    @click.option("--user")
++    def cli(password, user):
++        pass
++
++    result = CliRunner().invoke(cli, ["--help"])
++
++    assert "Password.  [default: p; requires --user]" in result.output
++
++
++def test_help_uses_metavar_for_argument():
++    @click.command()
++    @click.option("--password", requires=["target"])
++    @click.argument("target")
++    def cli(password, target):
++        pass
++
++    result = CliRunner().invoke(cli, ["--help"])
++
++    assert "[requires TARGET]" in result.output
++
++
++def test_get_help_extra_keys_only_when_non_empty():
++    @click.command()
++    @click.option("--json", is_flag=True, conflicts_with=["table"])
++    @click.option("--table", is_flag=True)
++    def cli(json, table):
++        pass
++
++    with click.Context(cli) as ctx:
++        json_extra = cli.params[0].get_help_extra(ctx)
++        table_extra = cli.params[1].get_help_extra(ctx)
++
++    assert json_extra["conflicts_with"] == ("--table",)
++    assert "requires" not in json_extra
++    assert "conflicts_with" not in table_extra
++    assert "requires" not in table_extra
++

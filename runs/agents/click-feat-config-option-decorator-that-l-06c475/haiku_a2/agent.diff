@@ -1,0 +1,640 @@
+diff --git a/docs/api.md b/docs/api.md
+index df62cf5..a2ecf3f 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -33,6 +33,10 @@ classes and functions.
+ .. autofunction:: password_option
+ ```
+ 
++```{eval-rst}
++.. autofunction:: config_option
++```
++
+ ```{eval-rst}
+ .. autofunction:: confirmation_option
+ ```
+diff --git a/src/click/__init__.py b/src/click/__init__.py
+index a34ab02..04b46e8 100644
+--- a/src/click/__init__.py
++++ b/src/click/__init__.py
+@@ -17,6 +17,7 @@ from .core import Parameter as Parameter
+ from .core import ParameterSource as ParameterSource
+ from .decorators import argument as argument
+ from .decorators import command as command
++from .decorators import config_option as config_option
+ from .decorators import confirmation_option as confirmation_option
+ from .decorators import custom_version_option as custom_version_option
+ from .decorators import group as group
+diff --git a/src/click/decorators.py b/src/click/decorators.py
+index 0c7b6c4..95806cc 100644
+--- a/src/click/decorators.py
++++ b/src/click/decorators.py
+@@ -1,17 +1,23 @@
+ from __future__ import annotations
+ 
++import collections.abc as cabc
+ import inspect
++import os
+ import typing as t
+ from functools import update_wrapper
+ from gettext import gettext as _
+ 
++from ._utils import UNSET
+ from .core import Argument
+ from .core import Command
+ from .core import Context
+ from .core import Group
+ from .core import Option
+ from .core import Parameter
++from .core import ParameterSource
++from .exceptions import BadParameter
+ from .globals import get_current_context
++from .types import Path
+ from .utils import echo
+ 
+ if t.TYPE_CHECKING:
+@@ -623,3 +629,165 @@ def help_option(*param_decls: str, **kwargs: t.Any) -> t.Callable[[FC], FC]:
+     kwargs.setdefault("callback", show_help)
+ 
+     return option(*param_decls, **kwargs)
++
++
++def _load_toml_config(path: str) -> cabc.Mapping[str, t.Any]:
++    # Imported lazily: tomllib is only in the standard library from Python 3.11.
++    import tomllib
++
++    with open(path, "rb") as f:
++        return tomllib.load(f)
++
++
++def _load_json_config(path: str) -> t.Any:
++    import json
++
++    with open(path, encoding="utf-8") as f:
++        return json.load(f)
++
++
++def _merge_default_map(
++    existing: cabc.Mapping[str, t.Any] | None, loaded: cabc.Mapping[str, t.Any]
++) -> dict[str, t.Any]:
++    """Return a new default map where ``existing`` entries win over ``loaded``.
++
++    Mappings found under the same key on both sides are merged recursively.
++    Neither input is mutated.
++    """
++    merged: dict[str, t.Any] = dict(loaded)
++
++    if existing is None:
++        return merged
++
++    for key, value in existing.items():
++        if value is UNSET:
++            # UNSET is an internal "no value" marker, so the loaded value stays.
++            continue
++
++        current = merged.get(key, UNSET)
++
++        if isinstance(value, cabc.Mapping) and isinstance(current, cabc.Mapping):
++            merged[key] = _merge_default_map(value, current)
++        else:
++            merged[key] = value
++
++    return merged
++
++
++def config_option(
++    *param_decls: str,
++    default: str | os.PathLike[str] | None = None,
++    loader: cabc.Callable[[str], cabc.Mapping[str, t.Any]] | None = None,
++    **kwargs: t.Any,
++) -> t.Callable[[FC], FC]:
++    """Add a ``--config`` option that loads a configuration file into
++    :attr:`Context.default_map`, so that other parameters take their
++    defaults from it.
++
++    The option is eager, so it is processed before the other parameters
++    of the command, whatever order the decorators are written in. Values
++    are resolved with this precedence: command line, then environment
++    variable, then the configuration file, then the parameter's default.
++
++    If no ``loader`` is given, the format is chosen by file extension:
++    ``.toml`` files are read with :mod:`tomllib` and ``.json`` files with
++    :mod:`json`. Any other extension is an error unless a ``loader`` is
++    given.
++
++    A path from the command line or an environment variable must exist.
++    A path from ``default`` that does not exist is ignored silently.
++
++    Errors are not raised when parsing with ``resilient_parsing`` (for
++    example during shell completion). The defaults from a valid file are
++    still merged in that case.
++
++    .. code-block:: python
++
++        @click.command()
++        @click.config_option(envvar="APP_CONFIG", default="~/.app.toml")
++        @click.option("--name", default="world")
++        def cli(name):
++            click.echo(name)
++
++    :param param_decls: One or more option names. Defaults to the single
++        value ``"--config"``.
++    :param default: The path to read when the option is not given. ``None``
++        means no default file.
++    :param loader: A callable that takes the path as a string and returns a
++        mapping. Used for every file extension when given.
++    :param kwargs: Extra arguments are passed to :func:`option`.
++
++    .. versionadded:: 8.6.0
++    """
++
++    def load_config(ctx: Context, param: Parameter, value: t.Any) -> None:
++        if value is None:
++            return
++
++        path = os.path.expanduser(os.fsdecode(value))
++        from_default = ctx.get_parameter_source(param.name) == ParameterSource.DEFAULT
++
++        if not os.path.isfile(path):
++            if from_default or ctx.resilient_parsing:
++                return
++
++            raise BadParameter(f"File '{path}' does not exist.", ctx=ctx, param=param)
++
++        load: cabc.Callable[[str], cabc.Mapping[str, t.Any] | t.Any]
++        if loader is not None:
++            load = loader
++        else:
++            ext = os.path.splitext(path)[1].lower()
++
++            if ext == ".toml":
++                load = _load_toml_config
++            elif ext == ".json":
++                load = _load_json_config
++            else:
++                if ctx.resilient_parsing:
++                    return
++
++                raise BadParameter(
++                    f"Cannot determine how to load configuration file '{path}'."
++                    " Use a '.toml' or '.json' file, or pass a 'loader'.",
++                    ctx=ctx,
++                    param=param,
++                )
++
++        try:
++            data = load(path)
++        except Exception as e:
++            if ctx.resilient_parsing:
++                return
++
++            raise BadParameter(
++                f"Could not load configuration file '{path}': {e}",
++                ctx=ctx,
++                param=param,
++            ) from e
++
++        if not isinstance(data, cabc.Mapping):
++            if ctx.resilient_parsing:
++                return
++
++            raise BadParameter(
++                f"Configuration file '{path}' must contain a mapping at the top level.",
++                ctx=ctx,
++                param=param,
++            )
++
++        ctx.default_map = _merge_default_map(ctx.default_map, data)
++
++    if not param_decls:
++        param_decls = ("--config",)
++
++    kwargs.setdefault("type", Path(dir_okay=False))
++    kwargs.setdefault("metavar", "FILE")
++    kwargs.setdefault("is_eager", True)
++    kwargs.setdefault("expose_value", False)
++    kwargs.setdefault(
++        "help", _("Read default values from a configuration file.")
++    )
++    kwargs["default"] = default
++    kwargs["callback"] = load_config
++    return option(*param_decls, **kwargs)
+diff --git a/tests/test_config_option.py b/tests/test_config_option.py
+new file mode 100644
+index 0000000..86fc305
+--- /dev/null
++++ b/tests/test_config_option.py
+@@ -0,0 +1,413 @@
++import json
++import os
++
++import pytest
++
++import click
++from click import ParameterSource
++
++
++def write_json(path, data):
++    path.write_text(json.dumps(data), encoding="utf-8")
++    return str(path)
++
++
++def test_config_option_named_config_by_default():
++    @click.command()
++    @click.config_option()
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    param = cli.params[0]
++    assert param.opts == ["--config"]
++    assert param.is_eager
++    assert not param.expose_value
++    assert param.metavar == "FILE"
++
++
++def test_help_shows_file_metavar(runner):
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    result = runner.invoke(cli, ["--help"])
++    assert "--config FILE" in result.output
++    assert "Read default values from a configuration file." in result.output
++
++
++def test_json_file_provides_defaults(runner, tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"name": "from-file"})
++
++    @click.command()
++    @click.config_option()
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++        click.echo(click.get_current_context().get_parameter_source("name"))
++
++    result = runner.invoke(cli, ["--config", cfg])
++    assert result.exit_code == 0, result.output
++    assert result.output.splitlines() == [
++        "from-file",
++        str(ParameterSource.DEFAULT_MAP),
++    ]
++
++
++def test_command_line_beats_file(runner, tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"name": "from-file"})
++
++    @click.command()
++    @click.config_option()
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, ["--config", cfg, "--name", "x"])
++    assert result.output == "x\n"
++
++
++def test_eager_option_applies_even_when_declared_last(runner, tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"name": "from-file"})
++
++    @click.command()
++    @click.option("--name", default="world")
++    @click.config_option()
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, ["--config", cfg])
++    assert result.output == "from-file\n"
++
++
++def test_environment_variable_path_and_command_line_override(runner, tmp_path):
++    env_cfg = write_json(tmp_path / "env.json", {"name": "from-env-file"})
++    cli_cfg = write_json(tmp_path / "cli.json", {"name": "from-cli-file"})
++
++    @click.command()
++    @click.config_option(envvar="APP_CONFIG")
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, [], env={"APP_CONFIG": env_cfg})
++    assert result.output == "from-env-file\n"
++
++    result = runner.invoke(cli, ["--config", cli_cfg], env={"APP_CONFIG": env_cfg})
++    assert result.output == "from-cli-file\n"
++
++
++def test_toml_extension_is_case_insensitive(runner, tmp_path):
++    cfg = tmp_path / "config.TOML"
++    cfg.write_text('name = "from-toml"\n', encoding="utf-8")
++
++    @click.command()
++    @click.config_option()
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, ["--config", str(cfg)])
++    assert result.exit_code == 0, result.output
++    assert result.output == "from-toml\n"
++
++
++def test_unknown_extension_is_usage_error(runner, tmp_path):
++    cfg = tmp_path / "config.yaml"
++    cfg.write_text("name: x\n", encoding="utf-8")
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    result = runner.invoke(cli, ["--config", str(cfg)])
++    assert result.exit_code == 2
++    assert (
++        f"Cannot determine how to load configuration file '{cfg}'."
++        " Use a '.toml' or '.json' file, or pass a 'loader'."
++    ) in result.output
++
++
++def test_custom_loader_used_for_any_extension(runner, tmp_path):
++    cfg = tmp_path / "config.ini"
++    cfg.write_text("whatever", encoding="utf-8")
++    seen = []
++
++    def loader(path):
++        seen.append(path)
++        return {"name": "from-loader"}
++
++    @click.command()
++    @click.config_option(loader=loader)
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, ["--config", str(cfg)])
++    assert result.output == "from-loader\n"
++    assert seen == [str(cfg)]
++
++
++def test_missing_command_line_file_is_usage_error(runner, tmp_path):
++    missing = str(tmp_path / "nope.json")
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    result = runner.invoke(cli, ["--config", missing])
++    assert result.exit_code == 2
++    assert f"File '{missing}' does not exist." in result.output
++
++
++def test_missing_environment_file_is_usage_error(runner, tmp_path):
++    missing = str(tmp_path / "nope.json")
++
++    @click.command()
++    @click.config_option(envvar="APP_CONFIG")
++    def cli():
++        pass
++
++    result = runner.invoke(cli, [], env={"APP_CONFIG": missing})
++    assert result.exit_code == 2
++    assert f"File '{missing}' does not exist." in result.output
++
++
++def test_missing_default_file_is_ignored(runner, tmp_path):
++    missing = str(tmp_path / "nope.json")
++
++    @click.command()
++    @click.config_option(default=missing)
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, [])
++    assert result.exit_code == 0, result.output
++    assert result.output == "world\n"
++
++
++def test_default_path_is_used_when_present(runner, tmp_path):
++    cfg = write_json(tmp_path / "default.json", {"name": "from-default"})
++
++    @click.command()
++    @click.config_option(default=cfg)
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, [])
++    assert result.output == "from-default\n"
++
++
++def test_loader_exception_is_bad_parameter(runner, tmp_path):
++    cfg = tmp_path / "bad.json"
++    cfg.write_text("{not json", encoding="utf-8")
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    result = runner.invoke(cli, ["--config", str(cfg)])
++    assert result.exit_code == 2
++    assert f"Could not load configuration file '{cfg}': " in result.output
++
++
++def test_json_file_with_invalid_json_is_bad_parameter(runner, tmp_path):
++    cfg = tmp_path / "bad.json"
++    cfg.write_text("{", encoding="utf-8")
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    result = runner.invoke(cli, ["--config", str(cfg)])
++    assert result.exit_code == 2
++    assert "Could not load configuration file" in result.output
++
++
++@pytest.mark.parametrize("content", ["[1, 2]", '"text"', "3"])
++def test_non_mapping_top_level_is_bad_parameter(runner, tmp_path, content):
++    cfg = tmp_path / "config.json"
++    cfg.write_text(content, encoding="utf-8")
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    result = runner.invoke(cli, ["--config", str(cfg)])
++    assert result.exit_code == 2
++    assert (
++        f"Configuration file '{cfg}' must contain a mapping at the top level."
++        in result.output
++    )
++
++
++def test_resilient_parsing_loads_and_swallows_errors(tmp_path):
++    good = write_json(tmp_path / "good.json", {"name": "from-file"})
++
++    @click.command()
++    @click.config_option()
++    @click.option("--name", default="world")
++    def cli(name):
++        pass
++
++    ctx = cli.make_context("cli", ["--config", good], resilient_parsing=True)
++    assert ctx.default_map == {"name": "from-file"}
++
++    for bad in (
++        str(tmp_path / "missing.json"),
++        str(tmp_path / "unknown.yaml"),
++        write_json(tmp_path / "list.json", [1, 2]),
++    ):
++        ctx = cli.make_context("cli", ["--config", bad], resilient_parsing=True)
++        assert ctx.default_map is None
++
++
++def test_resilient_parsing_keeps_default_map_on_bad_file(tmp_path):
++    bad = tmp_path / "bad.json"
++    bad.write_text("{", encoding="utf-8")
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    existing = {"name": "kept"}
++    ctx = cli.make_context(
++        "cli",
++        ["--config", str(bad)],
++        default_map=existing,
++        resilient_parsing=True,
++    )
++    assert ctx.default_map == {"name": "kept"}
++
++
++def test_existing_default_map_wins_and_merges_recursively(runner, tmp_path):
++    cfg = write_json(
++        tmp_path / "config.json",
++        {"name": "from-file", "sub": {"a": 1, "b": 2}, "other": 9},
++    )
++
++    @click.command()
++    @click.config_option()
++    @click.option("--name", default="world")
++    @click.option("--other", default=0, type=int)
++    def cli(name, other):
++        click.echo(f"{name} {other}")
++
++    result = runner.invoke(
++        cli,
++        ["--config", cfg],
++        default_map={"name": "programmatic"},
++    )
++    assert result.output == "programmatic 9\n"
++
++
++def test_nested_maps_merge_key_by_key(tmp_path):
++    cfg = write_json(
++        tmp_path / "config.json", {"sub": {"a": 1, "b": 2}, "x": {"y": 1}}
++    )
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    ctx = cli.make_context(
++        "cli",
++        ["--config", cfg],
++        default_map={"sub": {"b": 20}, "x": 5},
++    )
++    assert ctx.default_map == {"sub": {"a": 1, "b": 20}, "x": 5}
++
++
++def test_merge_does_not_mutate_passed_default_map(tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"sub": {"a": 1}, "name": "f"})
++
++    @click.command()
++    @click.config_option()
++    def cli():
++        pass
++
++    passed = {"sub": {"b": 2}}
++    cli.make_context("cli", ["--config", cfg], default_map=passed)
++    assert passed == {"sub": {"b": 2}}
++
++
++def test_subcommand_section_provides_defaults(runner, tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"sub": {"name": "from-section"}})
++
++    @click.group()
++    @click.config_option(envvar="APP_CONFIG")
++    def cli():
++        pass
++
++    @cli.command()
++    @click.option("--name", default="world")
++    def sub(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, ["--config", cfg, "sub"])
++    assert result.exit_code == 0, result.output
++    assert result.output == "from-section\n"
++
++
++def test_callback_cannot_be_replaced(runner, tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"name": "from-file"})
++
++    def ignored(ctx, param, value):
++        raise AssertionError("should not be called")
++
++    @click.command()
++    @click.config_option(callback=ignored)
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, ["--config", cfg])
++    assert result.exit_code == 0, result.output
++    assert result.output == "from-file\n"
++
++
++def test_kwargs_override_defaults(runner, tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"name": "from-file"})
++
++    @click.command()
++    @click.config_option("--settings", "-s", help="custom help", metavar="PATH")
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    result = runner.invoke(cli, ["-s", cfg])
++    assert result.output == "from-file\n"
++
++    result = runner.invoke(cli, ["--help"])
++    assert "-s, --settings PATH" in result.output
++    assert "custom help" in result.output
++
++
++def test_default_accepts_path_like(runner, tmp_path):
++    cfg = write_json(tmp_path / "config.json", {"name": "from-pathlike"})
++
++    @click.command()
++    @click.config_option(default=tmp_path / "config.json")
++    @click.option("--name", default="world")
++    def cli(name):
++        click.echo(name)
++
++    assert os.path.exists(cfg)
++    result = runner.invoke(cli, [])
++    assert result.output == "from-pathlike\n"
++
++
++def test_exported_from_top_level():
++    from click.decorators import config_option
++
++    assert click.config_option is config_option

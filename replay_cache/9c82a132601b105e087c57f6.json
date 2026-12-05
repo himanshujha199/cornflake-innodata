@@ -1,0 +1,276 @@
+{
+ "model": "opus",
+ "system": "You audit coding-task specifications against the hidden tests that will grade them.\nAssume you have NEVER seen this library: ignore anything you know about it. The engineer\ndoing the task knows only the instruction text plus the code already in the repo.\n\nFor EACH assert (or pytest.raises / expected exception) in the tests, decide:\n- supported: the instruction text states this behaviour (the value, format, exception type,\n  default, boundary rule, name...), or it follows by plain logic from stated rules.\n  Give the exact supporting text from the instruction in \"quote\", copied character for character\n  (a short contiguous excerpt is best).\n- unsupported: the engineer would have to guess or use outside knowledge of this library.\n  Put \"\" in quote and say what is missing.\nCalling, constructing or importing the function named in the Interface section is always supported.\nBe strict and literal.",
+ "prompt": "## Instruction\n# Add fields.Polymorphic: nested field whose schema is selected by a discriminator\n\nWe store lists of mixed objects such as `{\"type\": \"cat\", ...}` and `{\"type\": \"dog\", ...}`, and each item has to be loaded and dumped with its own schema. `fields.Nested` only accepts one schema, so today we have to write custom fields or pre/post hooks by hand. We'd like a built-in field that reads a discriminator key (by default `\"type\"`), picks the matching schema from a mapping, and handles the discriminator in both directions. It should work for single values and for lists (with errors reported per index). It should also forward `partial` and `unknown` and accept schema classes, schema instances or class-registry names, the same way `Nested` does.\n\n## Requirements\n- Add a public field class `marshmallow.fields.Polymorphic` (also listed in `marshmallow.fields.__all__`). Constructor: `Polymorphic(type_field='type', schemas=None, *, many=False, unknown=None, type_resolver=None, **kwargs)`, where `**kwargs` are the standard Field keyword arguments (e.g. `allow_none`, `required`, `data_key`).\n- `schemas` maps discriminator values to a Schema class, a Schema instance, or a class-registry name (string, resolved like `Nested` resolves string names). If `schemas` is not given, is not a mapping, or is empty, the constructor raises `ValueError`. If `type_resolver` is given but is not callable, the constructor raises `ValueError`. When a Schema instance is given, its options (such as `only`) are respected. Resolved schema instances are created lazily and cached per discriminator value.\n- Loading (single value, `many=False`): if the input value is not a mapping, a ValidationError with the message `Invalid type.` (error key `type`) is raised, so the schema reports it under the field name, e.g. `{'pet': ['Invalid type.']}`.\n- If the input mapping does not contain the `type_field` key, a ValidationError with error key `required_type` is raised. Its default message is `Missing data for required field '{type_field}'.`, e.g. `{'pet': [\"Missing data for required field 'type'.\"]}`.\n- If the discriminator value is not one of the keys of `schemas`, a ValidationError with error key `invalid_type` is raised. Its default message is `Invalid value for '{type_field}'. Must be one of: {choices}.`, where `choices` is the `str()` of each `schemas` key joined with `', '` in mapping order, e.g. `Invalid value for 'type'. Must be one of: cat, dog.`. Unhashable discriminator values are also treated as invalid.\n- The input is then loaded with the selected schema (with `many=False`). The discriminator key is kept in the input passed to the schema only if the schema declares a loadable field whose data key (its `data_key`, or the field name if no `data_key` is set) equals `type_field`. Otherwise the key is removed before loading, so a schema with the default `unknown=RAISE` does not reject it, and the discriminator does not appear in the loaded result.\n- The `unknown` option of the field (if not None) is passed to the sub-schema's `load`. If it is None, the sub-schema's own setting applies. The `partial` argument given to the parent `Schema.load` is forwarded to the sub-schema's `load`.\n- Validation errors from the sub-schema propagate under the field name with the sub-schema's messages, e.g. `{'pet': {'name': ['Missing data for required field.']}}`. The sub-schema's partially valid data is kept as the error's `valid_data`, so the parent error's `valid_data` contains e.g. `{'pet': {'lives': 9}}`.\n- With `many=True`, the input must be a non-string, non-mapping collection, otherwise `Invalid type.` (key `type`) is raised for the whole field. Each item is processed with the single-value rules above. If any item fails, a ValidationError is raised whose messages map item index to that item's messages, e.g. `{'pets': {1: [\"Missing data for required field 'type'.\"], 3: {'name': ['Missing data for required field.']}}}`. Its `valid_data` is a list made of each successfully loaded item, followed in order by the non-None `valid_data` of failed items (items failing with discriminator or type errors contribute nothing). On success, a list of loaded items is returned.\n- Standard Field behaviour still applies, e.g. with `allow_none=True` loading `None` returns `None`.\n- Dumping: a `None` value dumps to `None`. Otherwise the discriminator value of the object is determined by calling `type_resolver(obj)` if it was provided. If not, it is read as `type_field` from the object, using the same key/attribute access as the rest of marshmallow, so both dicts and objects work. The object is dumped with the matching schema (`many=False`), and the resolved discriminator value is then written into the output under the `type_field` key. It is always set, replacing any value the sub-schema produced for that key.\n- When dumping, if the discriminator cannot be found on the object or its value is not a key of `schemas`, a `ValueError` is raised.\n- With `many=True`, dumping returns a list with each item dumped by the rules above.\n\n## Interface\n```python\nmarshmallow.fields.Polymorphic(type_field: str = 'type', schemas: Mapping[Any, Schema | type[Schema] | str] | None = None, *, many: bool = False, unknown: str | None = None, type_resolver: Callable[[Any], Any] | None = None, **kwargs)\n```\n\n## Examples\n- class CatSchema(Schema):\n    name = fields.Str(required=True)\n    lives = fields.Int()\n\nclass DogSchema(Schema):\n    type = fields.Str()\n    name = fields.Str(required=True)\n\nclass OwnerSchema(Schema):\n    pets = fields.Polymorphic(schemas={'cat': CatSchema, 'dog': 'DogSchema'}, many=True)\n\nOwnerSchema().load({'pets': [{'type': 'cat', 'name': 'Tom'}, {'type': 'dog', 'name': 'Rex'}]})\n# {'pets': [{'name': 'Tom'}, {'type': 'dog', 'name': 'Rex'}]}\n- OwnerSchema().load({'pets': [{'name': 'x'}]})\n# ValidationError: {'pets': {0: [\"Missing data for required field 'type'.\"]}}\n- OwnerSchema().dump({'pets': [{'type': 'cat', 'name': 'Tom', 'lives': 9}]})\n# {'pets': [{'name': 'Tom', 'lives': 9, 'type': 'cat'}]}\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Hidden tests\n```python\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_constructor_validation\ndef test_constructor_validation():\n    with pytest.raises(ValueError):  # noqa: PT011\n        fields.Polymorphic()\n    with pytest.raises(ValueError):  # noqa: PT011\n        fields.Polymorphic(schemas={})\n    with pytest.raises(ValueError):  # noqa: PT011\n        fields.Polymorphic(schemas={\"cat\": PolyCatSchema}, type_resolver=\"nope\")\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_custom_type_field\ndef test_custom_type_field():\n    schema = make_schema(type_field=\"kind\", schemas={\"cat\": PolyCatSchema})\n    assert schema.load({\"pet\": {\"kind\": \"cat\", \"name\": \"Tom\"}}) == {\n        \"pet\": {\"name\": \"Tom\"}\n    }\n    assert schema.dump({\"pet\": {\"kind\": \"cat\", \"name\": \"Tom\", \"lives\": 1}}) == {\n        \"pet\": {\"name\": \"Tom\", \"lives\": 1, \"kind\": \"cat\"}\n    }\n    with pytest.raises(ValidationError) as excinfo:\n        schema.load({\"pet\": {\"type\": \"cat\", \"name\": \"Tom\"}})\n    assert excinfo.value.messages == {\n        \"pet\": [\"Missing data for required field 'kind'.\"]\n    }\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_by_type_attribute_and_key\ndef test_dump_by_type_attribute_and_key():\n    schema = make_schema()\n    assert schema.dump({\"pet\": Cat(\"Tom\", 9)}) == {\n        \"pet\": {\"name\": \"Tom\", \"lives\": 9, \"type\": \"cat\"}\n    }\n    assert schema.dump({\"pet\": {\"type\": \"dog\", \"name\": \"Rex\", \"good\": True}}) == {\n        \"pet\": {\"type\": \"dog\", \"name\": \"Rex\", \"good\": True}\n    }\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_many\ndef test_dump_many():\n    schema = make_schema(\"pets\", many=True)\n    result = schema.dump(\n        {\"pets\": [Cat(\"Tom\", 9), {\"type\": \"dog\", \"name\": \"Rex\", \"good\": False}]}\n    )\n    assert result == {\n        \"pets\": [\n            {\"name\": \"Tom\", \"lives\": 9, \"type\": \"cat\"},\n            {\"type\": \"dog\", \"name\": \"Rex\", \"good\": False},\n        ]\n    }\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_unresolvable_raises_value_error\ndef test_dump_unresolvable_raises_value_error():\n    schema = make_schema()\n    with pytest.raises(ValueError):  # noqa: PT011\n        schema.dump({\"pet\": Dog(\"Rex\", True)})\n    with pytest.raises(ValueError):  # noqa: PT011\n        schema.dump({\"pet\": {\"type\": \"fish\", \"name\": \"Nemo\"}})\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_dump_with_type_resolver\ndef test_dump_with_type_resolver():\n    def resolver(obj):\n        return \"dog\" if isinstance(obj, Dog) else \"cat\"\n\n    schema = make_schema(\"pets\", many=True, type_resolver=resolver)\n    result = schema.dump({\"pets\": [Dog(\"Rex\", True), Cat(\"Tom\", 9, type_=\"ignored\")]})\n    assert result == {\n        \"pets\": [\n            {\"name\": \"Rex\", \"good\": True, \"type\": \"dog\"},\n            {\"name\": \"Tom\", \"lives\": 9, \"type\": \"cat\"},\n        ]\n    }\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_load_keeps_declared_discriminator_and_registry_name\ndef test_load_keeps_declared_discriminator_and_registry_name():\n    result = make_schema().load({\"pet\": {\"type\": \"dog\", \"name\": \"Rex\", \"good\": \"yes\"}})\n    assert result == {\"pet\": {\"type\": \"dog\", \"name\": \"Rex\", \"good\": True}}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_load_strips_undeclared_discriminator\ndef test_load_strips_undeclared_discriminator():\n    result = make_schema().load({\"pet\": {\"type\": \"cat\", \"name\": \"Tom\", \"lives\": 9}})\n    assert result == {\"pet\": {\"name\": \"Tom\", \"lives\": 9}}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_many_load\ndef test_many_load():\n    schema = make_schema(\"pets\", many=True)\n    result = schema.load(\n        {\n            \"pets\": [\n                {\"type\": \"cat\", \"name\": \"Tom\"},\n                {\"type\": \"dog\", \"name\": \"Rex\"},\n            ]\n        }\n    )\n    assert result == {\"pets\": [{\"name\": \"Tom\"}, {\"type\": \"dog\", \"name\": \"Rex\"}]}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_many_per_index_errors\ndef test_many_per_index_errors():\n    schema = make_schema(\"pets\", many=True)\n    with pytest.raises(ValidationError) as excinfo:\n        schema.load(\n            {\n                \"pets\": [\n                    {\"type\": \"cat\", \"name\": \"Tom\"},\n                    {\"name\": \"x\"},\n                    {\"type\": \"fish\"},\n                    {\"type\": \"dog\"},\n                    42,\n                ]\n            }\n        )\n    assert excinfo.value.messages == {\n        \"pets\": {\n            1: [\"Missing data for required field 'type'.\"],\n            2: [\"Invalid value for 'type'. Must be one of: cat, dog.\"],\n            3: {\"name\": [\"Missing data for required field.\"]},\n            4: [\"Invalid type.\"],\n        }\n    }\n    assert excinfo.value.valid_data == {\"pets\": [{\"name\": \"Tom\"}, {\"type\": \"dog\"}]}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_many_requires_collection\ndef test_many_requires_collection():\n    schema = make_schema(\"pets\", many=True)\n    with pytest.raises(ValidationError) as excinfo:\n        schema.load({\"pets\": {\"type\": \"cat\", \"name\": \"Tom\"}})\n    assert excinfo.value.messages == {\"pets\": [\"Invalid type.\"]}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_missing_discriminator\ndef test_missing_discriminator():\n    with pytest.raises(ValidationError) as excinfo:\n        make_schema().load({\"pet\": {\"name\": \"Tom\"}})\n    assert excinfo.value.messages == {\n        \"pet\": [\"Missing data for required field 'type'.\"]\n    }\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_non_mapping_input\ndef test_non_mapping_input():\n    with pytest.raises(ValidationError) as excinfo:\n        make_schema().load({\"pet\": \"cat\"})\n    assert excinfo.value.messages == {\"pet\": [\"Invalid type.\"]}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_none_handling\ndef test_none_handling():\n    schema = make_schema(allow_none=True)\n    assert schema.load({\"pet\": None}) == {\"pet\": None}\n    assert schema.dump({\"pet\": None}) == {\"pet\": None}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_partial_is_forwarded\ndef test_partial_is_forwarded():\n    schema = make_schema()\n    assert schema.load({\"pet\": {\"type\": \"cat\", \"lives\": 3}}, partial=True) == {\n        \"pet\": {\"lives\": 3}\n    }\n    with pytest.raises(ValidationError):\n        schema.load({\"pet\": {\"type\": \"cat\", \"lives\": 3}})\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_schema_instance_options_respected\ndef test_schema_instance_options_respected():\n    schema = make_schema(schemas={\"cat\": PolyCatSchema(only=(\"name\",))})\n    assert schema.dump({\"pet\": Cat(\"Tom\", 9)}) == {\n        \"pet\": {\"name\": \"Tom\", \"type\": \"cat\"}\n    }\n    assert schema.load({\"pet\": {\"type\": \"cat\", \"name\": \"Tom\"}}) == {\n        \"pet\": {\"name\": \"Tom\"}\n    }\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_sub_schema_errors_propagate_with_valid_data\ndef test_sub_schema_errors_propagate_with_valid_data():\n    with pytest.raises(ValidationError) as excinfo:\n        make_schema().load({\"pet\": {\"type\": \"cat\", \"lives\": 9}})\n    assert excinfo.value.messages == {\n        \"pet\": {\"name\": [\"Missing data for required field.\"]}\n    }\n    assert excinfo.value.valid_data == {\"pet\": {\"lives\": 9}}\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_unknown_discriminator_lists_choices\ndef test_unknown_discriminator_lists_choices():\n    with pytest.raises(ValidationError) as excinfo:\n        make_schema().load({\"pet\": {\"type\": \"fish\", \"name\": \"Nemo\"}})\n    assert excinfo.value.messages == {\n        \"pet\": [\"Invalid value for 'type'. Must be one of: cat, dog.\"]\n    }\n\n\n# tests/test_tf_polymorphic-nested-field-selected-by-a-d.py::test_unknown_is_forwarded\ndef test_unknown_is_forwarded():\n    data = {\"pet\": {\"type\": \"cat\", \"name\": \"Tom\", \"extra\": 1}}\n    with pytest.raises(ValidationError) as excinfo:\n        make_schema().load(data)\n    assert excinfo.value.messages == {\"pet\": {\"extra\": [\"Unknown field.\"]}}\n    assert make_schema(unknown=EXCLUDE).load(data) == {\"pet\": {\"name\": \"Tom\"}}\n\n```\n\nAudit every assertion above.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "assertions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "test": {
+       "type": "string"
+      },
+      "assertion": {
+       "type": "string",
+       "description": "the assert / raises line, abbreviated"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "supported",
+        "unsupported"
+       ]
+      },
+      "quote": {
+       "type": "string"
+      },
+      "missing": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "test",
+      "assertion",
+      "verdict",
+      "quote",
+      "missing"
+     ]
+    }
+   }
+  },
+  "required": [
+   "assertions"
+  ]
+ },
+ "salt": "v2:",
+ "output": {
+  "assertions": [
+   {
+    "test": "test_constructor_validation",
+    "assertion": "raises ValueError: Polymorphic()",
+    "verdict": "supported",
+    "quote": "If `schemas` is not given, is not a mapping, or is empty, the constructor raises `ValueError`.",
+    "missing": ""
+   },
+   {
+    "test": "test_constructor_validation",
+    "assertion": "raises ValueError: Polymorphic(schemas={})",
+    "verdict": "supported",
+    "quote": "If `schemas` is not given, is not a mapping, or is empty, the constructor raises `ValueError`.",
+    "missing": ""
+   },
+   {
+    "test": "test_constructor_validation",
+    "assertion": "raises ValueError: type_resolver='nope'",
+    "verdict": "supported",
+    "quote": "If `type_resolver` is given but is not callable, the constructor raises `ValueError`.",
+    "missing": ""
+   },
+   {
+    "test": "test_custom_type_field",
+    "assertion": "load with kind == {'pet': {'name': 'Tom'}}",
+    "verdict": "supported",
+    "quote": "Otherwise the key is removed before loading",
+    "missing": ""
+   },
+   {
+    "test": "test_custom_type_field",
+    "assertion": "dump adds 'kind': 'cat'",
+    "verdict": "supported",
+    "quote": "the resolved discriminator value is then written into the output under the `type_field` key",
+    "missing": ""
+   },
+   {
+    "test": "test_custom_type_field",
+    "assertion": "messages == {'pet': [\"Missing data for required field 'kind'.\"]}",
+    "verdict": "supported",
+    "quote": "Its default message is `Missing data for required field '{type_field}'.`",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_by_type_attribute_and_key",
+    "assertion": "dump Cat object == {..., 'type': 'cat'}",
+    "verdict": "supported",
+    "quote": "using the same key/attribute access as the rest of marshmallow, so both dicts and objects work",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_by_type_attribute_and_key",
+    "assertion": "dump dog dict == {'type':'dog',...}",
+    "verdict": "supported",
+    "quote": "It is always set, replacing any value the sub-schema produced for that key.",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_many",
+    "assertion": "result == list of dumped pets",
+    "verdict": "supported",
+    "quote": "With `many=True`, dumping returns a list with each item dumped by the rules above.",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_unresolvable_raises_value_error",
+    "assertion": "raises ValueError for Dog object without type",
+    "verdict": "supported",
+    "quote": "if the discriminator cannot be found on the object or its value is not a key of `schemas`, a `ValueError` is raised",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_unresolvable_raises_value_error",
+    "assertion": "raises ValueError for type fish",
+    "verdict": "supported",
+    "quote": "its value is not a key of `schemas`, a `ValueError` is raised",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_with_type_resolver",
+    "assertion": "result uses resolver values",
+    "verdict": "supported",
+    "quote": "determined by calling `type_resolver(obj)` if it was provided",
+    "missing": ""
+   },
+   {
+    "test": "test_load_keeps_declared_discriminator_and_registry_name",
+    "assertion": "result == {'pet': {'type':'dog','name':'Rex','good':True}}",
+    "verdict": "supported",
+    "quote": "The discriminator key is kept in the input passed to the schema only if the schema declares a loadable field whose data key",
+    "missing": ""
+   },
+   {
+    "test": "test_load_strips_undeclared_discriminator",
+    "assertion": "result == {'pet': {'name':'Tom','lives':9}}",
+    "verdict": "supported",
+    "quote": "the discriminator does not appear in the loaded result",
+    "missing": ""
+   },
+   {
+    "test": "test_many_load",
+    "assertion": "result == {'pets': [{'name':'Tom'},{'type':'dog','name':'Rex'}]}",
+    "verdict": "supported",
+    "quote": "On success, a list of loaded items is returned.",
+    "missing": ""
+   },
+   {
+    "test": "test_many_per_index_errors",
+    "assertion": "messages == per-index dict",
+    "verdict": "supported",
+    "quote": "a ValidationError is raised whose messages map item index to that item's messages",
+    "missing": ""
+   },
+   {
+    "test": "test_many_per_index_errors",
+    "assertion": "valid_data == {'pets': [{'name':'Tom'},{'type':'dog'}]}",
+    "verdict": "supported",
+    "quote": "Its `valid_data` is a list made of each successfully loaded item, followed in order by the non-None `valid_data` of failed items",
+    "missing": ""
+   },
+   {
+    "test": "test_many_requires_collection",
+    "assertion": "messages == {'pets': ['Invalid type.']}",
+    "verdict": "supported",
+    "quote": "the input must be a non-string, non-mapping collection, otherwise `Invalid type.` (key `type`) is raised for the whole field",
+    "missing": ""
+   },
+   {
+    "test": "test_missing_discriminator",
+    "assertion": "messages == {'pet': [\"Missing data for required field 'type'.\"]}",
+    "verdict": "supported",
+    "quote": "e.g. `{'pet': [\"Missing data for required field 'type'.\"]}`",
+    "missing": ""
+   },
+   {
+    "test": "test_non_mapping_input",
+    "assertion": "messages == {'pet': ['Invalid type.']}",
+    "verdict": "supported",
+    "quote": "e.g. `{'pet': ['Invalid type.']}`",
+    "missing": ""
+   },
+   {
+    "test": "test_none_handling",
+    "assertion": "load None == {'pet': None}",
+    "verdict": "supported",
+    "quote": "with `allow_none=True` loading `None` returns `None`",
+    "missing": ""
+   },
+   {
+    "test": "test_none_handling",
+    "assertion": "dump None == {'pet': None}",
+    "verdict": "supported",
+    "quote": "a `None` value dumps to `None`",
+    "missing": ""
+   },
+   {
+    "test": "test_partial_is_forwarded",
+    "assertion": "load partial=True == {'pet': {'lives':3}}",
+    "verdict": "supported",
+    "quote": "The `partial` argument given to the parent `Schema.load` is forwarded to the sub-schema's `load`.",
+    "missing": ""
+   },
+   {
+    "test": "test_partial_is_forwarded",
+    "assertion": "raises ValidationError without partial",
+    "verdict": "supported",
+    "quote": "Validation errors from the sub-schema propagate under the field name",
+    "missing": ""
+   },
+   {
+    "test": "test_schema_instance_options_respected",
+    "assertion": "dump == {'pet': {'name':'Tom','type':'cat'}}",
+    "verdict": "supported",
+    "quote": "When a Schema instance is given, its options (such as `only`) are respected.",
+    "missing": ""
+   },
+   {
+    "test": "test_schema_instance_options_respected",
+    "assertion": "load == {'pet': {'name':'Tom'}}",
+    "verdict": "supported",
+    "quote": "When a Schema instance is given, its options (such as `only`) are respected.",
+    "missing": ""
+   },
+   {
+    "test": "test_sub_schema_errors_propagate_with_valid_data",
+    "assertion": "messages == {'pet': {'name': [...]}}",
+    "verdict": "supported",
+    "quote": "e.g. `{'pet': {'name': ['Missing data for required field.']}}`",
+    "missing": ""
+   },
+   {
+    "test": "test_sub_schema_errors_propagate_with_valid_data",
+    "assertion": "valid_data == {'pet': {'lives': 9}}",
+    "verdict": "supported",
+    "quote": "the parent error's `valid_data` contains e.g. `{'pet': {'lives': 9}}`",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_discriminator_lists_choices",
+    "assertion": "messages == {'pet': [\"Invalid value for 'type'. Must be one of: cat, dog.\"]}",
+    "verdict": "supported",
+    "quote": "e.g. `Invalid value for 'type'. Must be one of: cat, dog.`",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_is_forwarded",
+    "assertion": "messages == {'pet': {'extra': ['Unknown field.']}}",
+    "verdict": "supported",
+    "quote": "If it is None, the sub-schema's own setting applies.",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_is_forwarded",
+    "assertion": "make_schema(unknown=EXCLUDE).load(data) == {'pet': {'name':'Tom'}}",
+    "verdict": "supported",
+    "quote": "The `unknown` option of the field (if not None) is passed to the sub-schema's `load`.",
+    "missing": ""
+   }
+  ]
+ },
+ "cost_usd": 0.1208907,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

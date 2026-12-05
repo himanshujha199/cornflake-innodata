@@ -1,0 +1,95 @@
+{
+ "model": "opus",
+ "system": "You create realistic WRONG implementations to test the strength of a test suite.\nGiven a task spec and the correct solution, produce subtly incorrect variants a competent but careless\nengineer might write: off-by-one, a missed edge case from the spec, wrong default, wrong boundary,\nwrong ordering, wrong exception type. Each variant must violate the spec, still be valid Python, and\nlook plausible. Express each as search/replace edits on the solved code (\"search\" must be an exact,\nunique snippet of the solved file).",
+ "prompt": "## Task spec\n# Alternative input keys for fields (load_aliases)\n\nWe renamed `userName` to `username` in our API, but older clients will keep sending the old key for a while. We need a way to tell a field \"also accept these other input keys when loading\". Output keys must not change, and the new and old keys must not both be sent at once.\n\n## Requirements\n- Every field accepts a new keyword argument `load_aliases` (default: empty tuple), a collection of strings. The field's primary input key is its `data_key` if set, otherwise its name in the schema. The aliases are other input keys accepted only during deserialization (load/loads/validate).\n- If `load_aliases` is a string (str or bytes) instead of a collection of strings, constructing the field raises `marshmallow.exceptions.StringNotCollectionError`.\n- On load, if the primary key is in the input, it is used as before. If it is absent, the field's value comes from the first alias present in the input (aliases are checked in declared order). The loaded value is stored under the field's attribute/name as usual. The alias key is not copied into the output.\n- If two or more of the field's keys (the primary key and/or any aliases) are present in the same input mapping, no value is loaded for that field (and its load_default is not applied). A ValidationError is recorded under the field's primary key with the message 'Conflicting keys: {keys}.' Here {keys} is the present keys joined with ', ', in this order: primary key first (if present), then the present aliases in declared order. Example: errors == {'username': ['Conflicting keys: username, userName.']}. Other fields still load normally, and their values appear in the error's valid_data. The message comes from the field's error message key 'alias_conflict', so it can be overridden with `error_messages={'alias_conflict': ...}`, which is formatted with `keys`.\n- Aliases count as known keys when checking for unknown fields. With unknown=RAISE, an alias key is not reported as 'Unknown field.'. With unknown=INCLUDE, it is not copied into the result as an extra key.\n- Errors from deserializing or validating a field (type errors, or errors raised as ValidationError by `validate=` validators) are recorded under the input key that was actually used. For example, if the value came from alias 'userName' and is invalid, the error is under 'userName'. When the primary key is used, errors stay under the primary key as before.\n- Aliases have no effect on serialization (dump/dumps). Output uses only the primary key, and an object attribute named like an alias is not read for dumping.\n- When a schema is instantiated, a ValueError is raised if any load field's alias equals a key of any load field: that field's own primary key, another load field's primary key (data_key or name), or an alias of another load field (or the same alias listed twice). The error message contains the text 'load_aliases'. Fields excluded from loading (dump_only=True) are not part of this check.\n- With partial loading (partial=True or a collection of field names), a field supplied through an alias counts as present: its value is loaded and validated normally (errors under the alias key). A field with none of its keys present is skipped as before.\n\n## Interface\n```python\nmarshmallow.fields.Field(*, load_default=missing, dump_default=missing, data_key=None, attribute=None, validate=None, pre_load=None, post_load=None, required=False, allow_none=None, load_only=False, dump_only=False, error_messages=None, metadata=None, load_aliases: Sequence[str] | AbstractSet[str] = ())  # also accepted by every Field subclass, e.g. fields.Str(data_key='username', load_aliases=('userName',))\n```\n```python\nField.default_error_messages gains key 'alias_conflict': 'Conflicting keys: {keys}.'\n```\n\n## Examples\n- class S(Schema):\n    name = fields.Str(data_key='username', load_aliases=('userName',))\nS().load({'userName': 'bob'})  # {'name': 'bob'}\n- S().load({'username': 'a', 'userName': 'b'})  # ValidationError {'username': ['Conflicting keys: username, userName.']}\n- S().dump({'name': 'bob'})  # {'username': 'bob'}\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Correct solution (unified diff against the starting code)\n```diff\ndiff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py\n--- a/src/marshmallow/fields.py\n+++ b/src/marshmallow/fields.py\n@@ -90,6 +90,7 @@\n     dump_only: bool\n     error_messages: types.ErrorMessages | None\n     metadata: typing.Mapping[str, typing.Any] | None\n+    load_aliases: types.StrSequenceOrSet\n \n \n def _resolve_field_instance(cls_or_instance: Field | type[Field]) -> Field:\n@@ -148,6 +149,9 @@\n         HTTP API, this effectively marks the field as \"read-only\".\n     :param error_messages: Overrides for `Field.default_error_messages`.\n     :param metadata: Extra information to be stored as field metadata.\n+    :param load_aliases: Alternative keys accepted in the input of `load`\n+        when the primary key (``data_key`` or field name) is absent.\n+        Aliases have no effect on serialization.\n \n     .. versionchanged:: 3.0.0b8\n         Add ``data_key`` parameter for specifying the key in the input and\n@@ -175,6 +179,7 @@\n         \"required\": \"Missing data for required field.\",\n         \"null\": \"Field may not be null.\",\n         \"validator_failed\": \"Invalid value.\",\n+        \"alias_conflict\": \"Conflicting keys: {keys}.\",\n     }\n \n     def __init__(\n@@ -197,7 +202,13 @@\n         dump_only: bool = False,\n         error_messages: types.ErrorMessages | None = None,\n         metadata: typing.Mapping[str, typing.Any] | None = None,\n+        load_aliases: types.StrSequenceOrSet = (),\n     ) -> None:\n+        if not utils.is_collection(load_aliases):\n+            raise StringNotCollectionError(\n+                '\"load_aliases\" should be a collection of strings.'\n+            )\n+        self.load_aliases: tuple[str, ...] = tuple(load_aliases)\n         self.dump_default = dump_default\n         self.load_default = load_default\n \ndiff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py\n--- a/src/marshmallow/schema.py\n+++ b/src/marshmallow/schema.py\n@@ -648,7 +648,24 @@\n                 field_name = (\n                     field_obj.data_key if field_obj.data_key is not None else attr_name\n                 )\n-                raw_value = data.get(field_name, missing)\n+                input_key = field_name\n+                if field_obj.load_aliases:\n+                    present_keys = [\n+                        key\n+                        for key in (field_name, *field_obj.load_aliases)\n+                        if key in data\n+                    ]\n+                    if len(present_keys) > 1:\n+                        conflict = field_obj.make_error(\n+                            \"alias_conflict\", keys=\", \".join(present_keys)\n+                        )\n+                        error_store.store_error(\n+                            conflict.messages, field_name, index=index\n+                        )\n+                        continue\n+                    if present_keys:\n+                        input_key = present_keys[0]\n+                raw_value = data.get(input_key, missing)\n                 if raw_value is missing:\n                     # Ignore missing field if we're allowed to.\n                     if partial is True or (\n@@ -668,7 +685,7 @@\n                     d_kwargs[\"partial\"] = partial\n \n                 def getter(\n-                    val, field_obj=field_obj, field_name=field_name, d_kwargs=d_kwargs\n+                    val, field_obj=field_obj, field_name=input_key, d_kwargs=d_kwargs\n                 ):\n                     return field_obj.deserialize(\n                         val,\n@@ -680,7 +697,7 @@\n                 value = self._call_and_store(\n                     getter_func=getter,\n                     data=raw_value,\n-                    field_name=field_name,\n+                    field_name=input_key,\n                     error_store=error_store,\n                     index=index,\n                 )\n@@ -688,10 +705,14 @@\n                     key = field_obj.attribute or attr_name\n                     set_value(ret_d, key, value)\n             if unknown != EXCLUDE:\n-                fields = {\n-                    field_obj.data_key if field_obj.data_key is not None else field_name\n-                    for field_name, field_obj in self.load_fields.items()\n-                }\n+                fields = set()\n+                for field_name, field_obj in self.load_fields.items():\n+                    fields.add(\n+                        field_obj.data_key\n+                        if field_obj.data_key is not None\n+                        else field_name\n+                    )\n+                    fields.update(field_obj.load_aliases)\n                 for key in set(data) - fields:\n                     value = data[key]\n                     if unknown == INCLUDE:\n@@ -1047,6 +1068,26 @@\n                 \"Check the following field names and \"\n                 f\"attribute arguments: {list(attributes_duplicates)}\"\n             )\n+        load_primary_keys = [\n+            field_obj.data_key if field_obj.data_key is not None else name\n+            for name, field_obj in load_fields.items()\n+        ]\n+        all_aliases = [\n+            alias\n+            for field_obj in load_fields.values()\n+            for alias in field_obj.load_aliases\n+        ]\n+        alias_collisions = {\n+            alias\n+            for alias in all_aliases\n+            if alias in load_primary_keys or all_aliases.count(alias) > 1\n+        }\n+        if alias_collisions:\n+            raise ValueError(\n+                \"The load_aliases argument for one or more fields collides \"\n+                \"with another field's name, data_key or load_aliases argument. \"\n+                f\"Check the following aliases: {sorted(alias_collisions)}\"\n+            )\n \n         self.fields = fields_dict\n         self.dump_fields = dump_fields\n\n```\n\nProduce 3 distinct wrong variants.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "mutants": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 3,
+    "items": {
+     "type": "object",
+     "properties": {
+      "bug": {
+       "type": "string",
+       "description": "which spec requirement it violates"
+      },
+      "edits": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         },
+         "search": {
+          "type": "string"
+         },
+         "replace": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path",
+         "search",
+         "replace"
+        ]
+       }
+      }
+     },
+     "required": [
+      "bug",
+      "edits"
+     ]
+    }
+   }
+  },
+  "required": [
+   "mutants"
+  ]
+ },
+ "salt": "mutants:marshmallow-feat-alternative-input-keys-for-fie-e926ba",
+ "output": {
+  "mutants": [
+   {
+    "bug": "Errors from deserializing a value that came from an alias are recorded under the primary key, not under the alias key that was actually used.",
+    "edits": [
+     {
+      "path": "src/marshmallow/schema.py",
+      "search": "                    data=raw_value,\n                    field_name=input_key,",
+      "replace": "                    data=raw_value,\n                    field_name=field_name,"
+     }
+    ]
+   },
+   {
+    "bug": "The conflict message lists the keys in the wrong order: aliases come first and the primary key comes last.",
+    "edits": [
+     {
+      "path": "src/marshmallow/schema.py",
+      "search": "for key in (field_name, *field_obj.load_aliases)",
+      "replace": "for key in (*field_obj.load_aliases, field_name)"
+     }
+    ]
+   },
+   {
+    "bug": "Aliases are not treated as known keys, so unknown=RAISE reports an alias key as 'Unknown field.' and unknown=INCLUDE copies it into the result.",
+    "edits": [
+     {
+      "path": "src/marshmallow/schema.py",
+      "search": "                    fields.update(field_obj.load_aliases)\n",
+      "replace": ""
+     }
+    ]
+   }
+  ]
+ },
+ "cost_usd": 0.0445463,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

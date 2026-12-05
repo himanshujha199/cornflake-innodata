@@ -1,0 +1,213 @@
+{
+ "model": "opus",
+ "system": "You audit coding-task specifications against the hidden tests that will grade them.\nAssume you have NEVER seen this library: ignore anything you know about it. The engineer\ndoing the task knows only the instruction text plus the code already in the repo.\n\nFor EACH assert (or pytest.raises / expected exception) in the tests, decide:\n- supported: the instruction text states this behaviour (the value, format, exception type,\n  default, boundary rule, name...), or it follows by plain logic from stated rules.\n  Give the exact supporting text from the instruction in \"quote\", copied character for character\n  (a short contiguous excerpt is best).\n- unsupported: the engineer would have to guess or use outside knowledge of this library.\n  Put \"\" in quote and say what is missing.\nCalling, constructing or importing the function named in the Interface section is always supported.\nBe strict and literal.",
+ "prompt": "## Instruction\n# Alternative input keys for fields (load_aliases)\n\nWe renamed `userName` to `username` in our API, but older clients will keep sending the old key for a while. We need a way to tell a field \"also accept these other input keys when loading\". Output keys must not change, and the new and old keys must not both be sent at once.\n\n## Requirements\n- Every field accepts a new keyword argument `load_aliases` (default: empty tuple), a collection of strings. The field's primary input key is its `data_key` if set, otherwise its name in the schema. The aliases are other input keys accepted only during deserialization (load/loads/validate).\n- If `load_aliases` is a string (str or bytes) instead of a collection of strings, constructing the field raises `marshmallow.exceptions.StringNotCollectionError`.\n- On load, if the primary key is in the input, it is used as before. If it is absent, the field's value comes from the first alias present in the input (aliases are checked in declared order). The loaded value is stored under the field's attribute/name as usual. The alias key is not copied into the output.\n- If two or more of the field's keys (the primary key and/or any aliases) are present in the same input mapping, no value is loaded for that field (and its load_default is not applied). A ValidationError is recorded under the field's primary key with the message 'Conflicting keys: {keys}.' Here {keys} is the present keys joined with ', ', in this order: primary key first (if present), then the present aliases in declared order. Example: errors == {'username': ['Conflicting keys: username, userName.']}. Other fields still load normally, and their values appear in the error's valid_data. The message comes from the field's error message key 'alias_conflict', so it can be overridden with `error_messages={'alias_conflict': ...}`, which is formatted with `keys`.\n- Aliases count as known keys when checking for unknown fields. With unknown=RAISE, an alias key is not reported as 'Unknown field.'. With unknown=INCLUDE, it is not copied into the result as an extra key.\n- Errors from deserializing or validating a field (type errors, or errors raised as ValidationError by `validate=` validators) are recorded under the input key that was actually used. For example, if the value came from alias 'userName' and is invalid, the error is under 'userName'. When the primary key is used, errors stay under the primary key as before.\n- Aliases have no effect on serialization (dump/dumps). Output uses only the primary key, and an object attribute named like an alias is not read for dumping.\n- When a schema is instantiated, a ValueError is raised if any load field's alias equals a key of any load field: that field's own primary key, another load field's primary key (data_key or name), or an alias of another load field (or the same alias listed twice). The error message contains the text 'load_aliases'. Fields excluded from loading (dump_only=True) are not part of this check.\n- With partial loading (partial=True or a collection of field names), a field supplied through an alias counts as present: its value is loaded and validated normally (errors under the alias key). A field with none of its keys present is skipped as before.\n\n## Interface\n```python\nmarshmallow.fields.Field(*, load_default=missing, dump_default=missing, data_key=None, attribute=None, validate=None, pre_load=None, post_load=None, required=False, allow_none=None, load_only=False, dump_only=False, error_messages=None, metadata=None, load_aliases: Sequence[str] | AbstractSet[str] = ())  # also accepted by every Field subclass, e.g. fields.Str(data_key='username', load_aliases=('userName',))\n```\n```python\nField.default_error_messages gains key 'alias_conflict': 'Conflicting keys: {keys}.'\n```\n\n## Examples\n- class S(Schema):\n    name = fields.Str(data_key='username', load_aliases=('userName',))\nS().load({'userName': 'bob'})  # {'name': 'bob'}\n- S().load({'username': 'a', 'userName': 'b'})  # ValidationError {'username': ['Conflicting keys: username, userName.']}\n- S().dump({'name': 'bob'})  # {'username': 'bob'}\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Hidden tests\n```python\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_collides_with_other_alias_and_data_key\ndef test_alias_collides_with_other_alias_and_data_key():\n    class S1(Schema):\n        a = fields.Str(load_aliases=(\"x\",))\n        b = fields.Str(load_aliases=(\"x\",))\n\n    class S2(Schema):\n        a = fields.Str(load_aliases=(\"k\",))\n        b = fields.Str(data_key=\"k\")\n\n    with pytest.raises(ValueError, match=\"load_aliases\"):\n        S1()\n    with pytest.raises(ValueError, match=\"load_aliases\"):\n        S2()\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_collides_with_other_field_name\ndef test_alias_collides_with_other_field_name():\n    class S(Schema):\n        a = fields.Str(load_aliases=(\"b\",))\n        b = fields.Str()\n\n    with pytest.raises(ValueError, match=\"load_aliases\"):\n        S()\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_not_included_with_include\ndef test_alias_not_included_with_include():\n    result = UserSchema(unknown=INCLUDE).load({\"userName\": \"x\", \"extra\": 1})\n    assert result == {\"name\": \"x\", \"extra\": 1}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_not_unknown_raise\ndef test_alias_not_unknown_raise():\n    assert UserSchema(unknown=RAISE).load({\"userName\": \"x\"}) == {\"name\": \"x\"}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_used_when_primary_absent\ndef test_alias_used_when_primary_absent():\n    assert UserSchema().load({\"userName\": \"bob\", \"age\": 3}) == {\"name\": \"bob\", \"age\": 3}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_without_data_key\ndef test_alias_without_data_key():\n    class S(Schema):\n        username = fields.Str(load_aliases=(\"userName\",))\n\n    assert S().load({\"userName\": \"x\"}) == {\"username\": \"x\"}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_custom_message\ndef test_conflict_custom_message():\n    class S(Schema):\n        name = fields.Str(\n            load_aliases=(\"nm\",),\n            error_messages={\"alias_conflict\": \"Dup {keys}!\"},\n        )\n\n    with pytest.raises(ValidationError) as exc:\n        S().load({\"name\": \"a\", \"nm\": \"b\"})\n    assert exc.value.messages == {\"name\": [\"Dup name, nm!\"]}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_primary_and_alias\ndef test_conflict_primary_and_alias():\n    with pytest.raises(ValidationError) as exc:\n        UserSchema().load({\"username\": \"a\", \"userName\": \"b\", \"age\": 1})\n    assert exc.value.messages == {\n        \"username\": [\"Conflicting keys: username, userName.\"]\n    }\n    assert exc.value.valid_data == {\"age\": 1}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_two_aliases_ordered\ndef test_conflict_two_aliases_ordered():\n    with pytest.raises(ValidationError) as exc:\n        UserSchema().load({\"user_name\": \"b\", \"userName\": \"a\"})\n    assert exc.value.messages == {\n        \"username\": [\"Conflicting keys: userName, user_name.\"]\n    }\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_dump_only_field_not_in_collision_check\ndef test_dump_only_field_not_in_collision_check():\n    class S(Schema):\n        a = fields.Str(load_aliases=(\"b\",))\n        b = fields.Str(dump_only=True)\n\n    assert S().load({\"b\": \"v\"}) == {\"a\": \"v\"}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_dump_unaffected\ndef test_dump_unaffected():\n    schema = UserSchema()\n    assert schema.dump({\"name\": \"bob\"}) == {\"username\": \"bob\"}\n    assert schema.dump({\"userName\": \"bob\"}) == {}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_error_under_used_key\ndef test_error_under_used_key():\n    with pytest.raises(ValidationError) as exc:\n        UserSchema().load({\"userName\": 42})\n    assert exc.value.messages == {\"userName\": [\"Not a valid string.\"]}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_partial_alias_counts_as_present\ndef test_partial_alias_counts_as_present():\n    class S(Schema):\n        name = fields.Str(required=True, load_aliases=(\"nm\",))\n        other = fields.Int(required=True)\n\n    assert S().load({\"nm\": \"v\"}, partial=True) == {\"name\": \"v\"}\n    assert S().load({\"nm\": \"v\"}, partial=(\"name\", \"other\")) == {\"name\": \"v\"}\n    with pytest.raises(ValidationError) as exc:\n        S().load({\"nm\": 5}, partial=True)\n    assert exc.value.messages == {\"nm\": [\"Not a valid string.\"]}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_primary_key_used\ndef test_primary_key_used():\n    assert UserSchema().load({\"username\": \"bob\"}) == {\"name\": \"bob\"}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_second_alias_used\ndef test_second_alias_used():\n    assert UserSchema().load({\"user_name\": \"bob\"}) == {\"name\": \"bob\"}\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_string_aliases_raise\ndef test_string_aliases_raise():\n    with pytest.raises(StringNotCollectionError):\n        fields.Str(load_aliases=\"userName\")\n\n\n# tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_validator_error_under_used_key\ndef test_validator_error_under_used_key():\n    def must_be_ok(value):\n        if value != \"ok\":\n            raise ValidationError(\"bad value\")\n\n    class S(Schema):\n        name = fields.Str(load_aliases=(\"nm\",), validate=must_be_ok)\n\n    with pytest.raises(ValidationError) as exc:\n        S().load({\"nm\": \"bad\"})\n    assert exc.value.messages == {\"nm\": [\"bad value\"]}\n\n```\n\nAudit every assertion above.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "assertions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "test": {
+       "type": "string"
+      },
+      "assertion": {
+       "type": "string",
+       "description": "the assert / raises line, abbreviated"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "supported",
+        "unsupported"
+       ]
+      },
+      "quote": {
+       "type": "string"
+      },
+      "missing": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "test",
+      "assertion",
+      "verdict",
+      "quote",
+      "missing"
+     ]
+    }
+   }
+  },
+  "required": [
+   "assertions"
+  ]
+ },
+ "salt": "v2:",
+ "output": {
+  "assertions": [
+   {
+    "test": "test_alias_collides_with_other_alias_and_data_key",
+    "assertion": "pytest.raises(ValueError, match='load_aliases'): S1()",
+    "verdict": "supported",
+    "quote": "or an alias of another load field (or the same alias listed twice). The error message contains the text 'load_aliases'.",
+    "missing": ""
+   },
+   {
+    "test": "test_alias_collides_with_other_alias_and_data_key",
+    "assertion": "pytest.raises(ValueError, match='load_aliases'): S2()",
+    "verdict": "supported",
+    "quote": "another load field's primary key (data_key or name)",
+    "missing": ""
+   },
+   {
+    "test": "test_alias_collides_with_other_field_name",
+    "assertion": "pytest.raises(ValueError, match='load_aliases'): S()",
+    "verdict": "supported",
+    "quote": "another load field's primary key (data_key or name)",
+    "missing": ""
+   },
+   {
+    "test": "test_alias_not_included_with_include",
+    "assertion": "result == {'name': 'x', 'extra': 1}",
+    "verdict": "supported",
+    "quote": "With unknown=INCLUDE, it is not copied into the result as an extra key.",
+    "missing": ""
+   },
+   {
+    "test": "test_alias_not_unknown_raise",
+    "assertion": "UserSchema(unknown=RAISE).load({'userName': 'x'}) == {'name': 'x'}",
+    "verdict": "supported",
+    "quote": "With unknown=RAISE, an alias key is not reported as 'Unknown field.'.",
+    "missing": ""
+   },
+   {
+    "test": "test_alias_used_when_primary_absent",
+    "assertion": "load({'userName': 'bob', 'age': 3}) == {'name': 'bob', 'age': 3}",
+    "verdict": "supported",
+    "quote": "If it is absent, the field's value comes from the first alias present in the input",
+    "missing": ""
+   },
+   {
+    "test": "test_alias_without_data_key",
+    "assertion": "S().load({'userName': 'x'}) == {'username': 'x'}",
+    "verdict": "supported",
+    "quote": "The loaded value is stored under the field's attribute/name as usual.",
+    "missing": ""
+   },
+   {
+    "test": "test_conflict_custom_message",
+    "assertion": "exc.value.messages == {'name': ['Dup name, nm!']}",
+    "verdict": "supported",
+    "quote": "it can be overridden with `error_messages={'alias_conflict': ...}`, which is formatted with `keys`.",
+    "missing": ""
+   },
+   {
+    "test": "test_conflict_primary_and_alias",
+    "assertion": "messages == {'username': ['Conflicting keys: username, userName.']}",
+    "verdict": "supported",
+    "quote": "Example: errors == {'username': ['Conflicting keys: username, userName.']}",
+    "missing": ""
+   },
+   {
+    "test": "test_conflict_primary_and_alias",
+    "assertion": "valid_data == {'age': 1}",
+    "verdict": "supported",
+    "quote": "Other fields still load normally, and their values appear in the error's valid_data.",
+    "missing": ""
+   },
+   {
+    "test": "test_conflict_two_aliases_ordered",
+    "assertion": "messages == {'username': ['Conflicting keys: userName, user_name.']}",
+    "verdict": "supported",
+    "quote": "primary key first (if present), then the present aliases in declared order",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_only_field_not_in_collision_check",
+    "assertion": "S().load({'b': 'v'}) == {'a': 'v'}",
+    "verdict": "supported",
+    "quote": "Fields excluded from loading (dump_only=True) are not part of this check.",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_unaffected",
+    "assertion": "schema.dump({'name': 'bob'}) == {'username': 'bob'}",
+    "verdict": "supported",
+    "quote": "Output uses only the primary key",
+    "missing": ""
+   },
+   {
+    "test": "test_dump_unaffected",
+    "assertion": "schema.dump({'userName': 'bob'}) == {}",
+    "verdict": "supported",
+    "quote": "an object attribute named like an alias is not read for dumping.",
+    "missing": ""
+   },
+   {
+    "test": "test_error_under_used_key",
+    "assertion": "messages == {'userName': ['Not a valid string.']}",
+    "verdict": "supported",
+    "quote": "if the value came from alias 'userName' and is invalid, the error is under 'userName'.",
+    "missing": ""
+   },
+   {
+    "test": "test_partial_alias_counts_as_present",
+    "assertion": "S().load({'nm': 'v'}, partial=True) == {'name': 'v'}",
+    "verdict": "supported",
+    "quote": "a field supplied through an alias counts as present: its value is loaded and validated normally",
+    "missing": ""
+   },
+   {
+    "test": "test_partial_alias_counts_as_present",
+    "assertion": "S().load({'nm': 'v'}, partial=('name','other')) == {'name': 'v'}",
+    "verdict": "supported",
+    "quote": "With partial loading (partial=True or a collection of field names), a field supplied through an alias counts as present",
+    "missing": ""
+   },
+   {
+    "test": "test_partial_alias_counts_as_present",
+    "assertion": "messages == {'nm': ['Not a valid string.']}",
+    "verdict": "supported",
+    "quote": "its value is loaded and validated normally (errors under the alias key)",
+    "missing": ""
+   },
+   {
+    "test": "test_primary_key_used",
+    "assertion": "load({'username': 'bob'}) == {'name': 'bob'}",
+    "verdict": "supported",
+    "quote": "On load, if the primary key is in the input, it is used as before.",
+    "missing": ""
+   },
+   {
+    "test": "test_second_alias_used",
+    "assertion": "load({'user_name': 'bob'}) == {'name': 'bob'}",
+    "verdict": "supported",
+    "quote": "the field's value comes from the first alias present in the input (aliases are checked in declared order)",
+    "missing": ""
+   },
+   {
+    "test": "test_string_aliases_raise",
+    "assertion": "pytest.raises(StringNotCollectionError)",
+    "verdict": "supported",
+    "quote": "If `load_aliases` is a string (str or bytes) instead of a collection of strings, constructing the field raises `marshmallow.exceptions.StringNotCollectionError`.",
+    "missing": ""
+   },
+   {
+    "test": "test_validator_error_under_used_key",
+    "assertion": "messages == {'nm': ['bad value']}",
+    "verdict": "supported",
+    "quote": "errors raised as ValidationError by `validate=` validators) are recorded under the input key that was actually used",
+    "missing": ""
+   }
+  ]
+ },
+ "cost_usd": 0.0877367,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

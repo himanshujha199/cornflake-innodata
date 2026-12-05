@@ -1,0 +1,248 @@
+{
+  "id": "marshmallow-feat-alternative-input-keys-for-fie-e926ba",
+  "family": "feature",
+  "repo": "marshmallow",
+  "ref": "4.4.0",
+  "sha": "a38b7f6842042e65fd1a485ed152ca99f87880c0",
+  "base_image": "taskfactory-env-marshmallow:a38b7f684204",
+  "meta": {
+    "subsystem": "Deserialization (load/unknown/partial)",
+    "interaction": "new capability",
+    "planned": {
+      "title": "Alternative input keys for fields (load_aliases)",
+      "user_story": "We renamed `userName` to `username` in our API but must keep accepting the old key from older clients for a deprecation period.",
+      "behaviour": "Add `Field(load_aliases=(...))`. 1) On load, if the primary key (data_key or name) is absent, the first alias present in input (in declared order) is used. 2) If the primary key and an alias (or two aliases) are both present, a ValidationError 'Conflicting keys: {keys}.' is stored under the primary key (message overrideable via error_messages['alias_conflict']). 3) Aliases count as known keys for `unknown=RAISE/INCLUDE`, so they are neither reported as unknown nor copied into output. 4) Field-level errors are stored under the key actually used in input. 5) Aliases have no effect on dump. 6) At schema init, an alias colliding with another load field's data_key/name or alias raises ValueError. 7) Passing a string instead of a collection raises StringNotCollectionError. 8) partial loading treats a field supplied via alias as present.",
+      "public_interface": "fields.Str(data_key='username', load_aliases=('userName',))",
+      "why_nontrivial": "Touches key resolution, unknown-field detection, error key placement, partial semantics and init-time collision checks.",
+      "difficulty": 3,
+      "modules": [
+        "src/marshmallow/fields.py",
+        "src/marshmallow/schema.py"
+      ]
+    },
+    "files_touched": [
+      "src/marshmallow/fields.py",
+      "src/marshmallow/schema.py"
+    ],
+    "hidden_files": [
+      "tests/test_tf_alternative-input-keys-for-fields-load-a.py"
+    ],
+    "seed": 0,
+    "index": 1,
+    "generator_model": "claude-opus-5-5",
+    "judge_model": "claude-opus-5-5",
+    "llm_backend": "replay",
+    "solution_code": "    load_aliases: types.StrSequenceOrSet\n    :param load_aliases: Alternative keys accepted in the input of `load`\n        when the primary key (``data_key`` or field name) is absent.\n        Aliases have no effect on serialization.\n        \"alias_conflict\": \"Conflicting keys: {keys}.\",\n        load_aliases: types.StrSequenceOrSet = (),\n        if not utils.is_collection(load_aliases):\n            raise StringNotCollectionError(\n                '\"load_aliases\" should be a collection of strings.'\n            )\n        self.load_aliases: tuple[str, ...] = tuple(load_aliases)\n                input_key = field_name\n                if field_obj.load_aliases:\n                    present_keys = [\n                        key\n                        for key in (field_name, *field_obj.load_aliases)\n                        if key in data\n                    ]\n                    if len(present_keys) > 1:\n                        conflict = field_obj.make_error(\n                            \"alias_conflict\", keys=\", \".join(present_keys)\n                        )\n                        error_store.store_error(\n                            conflict.messages, field_name, index=index\n                        )\n                        continue\n                    if present_keys:\n                        input_key = present_keys[0]\n                raw_value = data.get(input_key, missing)\n                    val, field_obj=field_obj, field_name=input_key, d_kwargs=d_kwargs\n                    field_name=input_key,\n                fields = set()\n                for field_name, field_obj in self.load_fields.items():\n                    fields.add(\n                        field_obj.data_key\n                        if field_obj.data_key is not None\n                        else field_name\n                    )\n                    fields.update(field_obj.load_aliases)\n        load_primary_keys = [\n            field_obj.data_key if field_obj.data_key is not None else name\n            for name, field_obj in load_fields.items()\n        ]\n        all_aliases = [\n            alias\n            for field_obj in load_fields.values()\n            for alias in field_obj.load_aliases\n        ]\n        alias_collisions = {\n            alias\n            for alias in all_aliases\n            if alias in load_primary_keys or all_aliases.count(alias) > 1\n        }\n        if alias_collisions:\n            raise ValueError(\n                \"The load_aliases argument for one or more fields collides \"\n                \"with another field's name, data_key or load_aliases argument. \"\n                f\"Check the following aliases: {sorted(alias_collisions)}\"\n            )",
+    "spec": {
+      "title": "Alternative input keys for fields (load_aliases)",
+      "background": "We renamed `userName` to `username` in our API, but older clients will keep sending the old key for a while. We need a way to tell a field \"also accept these other input keys when loading\". Output keys must not change, and the new and old keys must not both be sent at once.",
+      "requirements": [
+        "Every field accepts a new keyword argument `load_aliases` (default: empty tuple), a collection of strings. The field's primary input key is its `data_key` if set, otherwise its name in the schema. The aliases are other input keys accepted only during deserialization (load/loads/validate).",
+        "If `load_aliases` is a string (str or bytes) instead of a collection of strings, constructing the field raises `marshmallow.exceptions.StringNotCollectionError`.",
+        "On load, if the primary key is in the input, it is used as before. If it is absent, the field's value comes from the first alias present in the input (aliases are checked in declared order). The loaded value is stored under the field's attribute/name as usual. The alias key is not copied into the output.",
+        "If two or more of the field's keys (the primary key and/or any aliases) are present in the same input mapping, no value is loaded for that field (and its load_default is not applied). A ValidationError is recorded under the field's primary key with the message 'Conflicting keys: {keys}.' Here {keys} is the present keys joined with ', ', in this order: primary key first (if present), then the present aliases in declared order. Example: errors == {'username': ['Conflicting keys: username, userName.']}. Other fields still load normally, and their values appear in the error's valid_data. The message comes from the field's error message key 'alias_conflict', so it can be overridden with `error_messages={'alias_conflict': ...}`, which is formatted with `keys`.",
+        "Aliases count as known keys when checking for unknown fields. With unknown=RAISE, an alias key is not reported as 'Unknown field.'. With unknown=INCLUDE, it is not copied into the result as an extra key.",
+        "Errors from deserializing or validating a field (type errors, or errors raised as ValidationError by `validate=` validators) are recorded under the input key that was actually used. For example, if the value came from alias 'userName' and is invalid, the error is under 'userName'. When the primary key is used, errors stay under the primary key as before.",
+        "Aliases have no effect on serialization (dump/dumps). Output uses only the primary key, and an object attribute named like an alias is not read for dumping.",
+        "When a schema is instantiated, a ValueError is raised if any load field's alias equals a key of any load field: that field's own primary key, another load field's primary key (data_key or name), or an alias of another load field (or the same alias listed twice). The error message contains the text 'load_aliases'. Fields excluded from loading (dump_only=True) are not part of this check.",
+        "With partial loading (partial=True or a collection of field names), a field supplied through an alias counts as present: its value is loaded and validated normally (errors under the alias key). A field with none of its keys present is skipped as before."
+      ],
+      "interface": [
+        "marshmallow.fields.Field(*, load_default=missing, dump_default=missing, data_key=None, attribute=None, validate=None, pre_load=None, post_load=None, required=False, allow_none=None, load_only=False, dump_only=False, error_messages=None, metadata=None, load_aliases: Sequence[str] | AbstractSet[str] = ())  # also accepted by every Field subclass, e.g. fields.Str(data_key='username', load_aliases=('userName',))",
+        "Field.default_error_messages gains key 'alias_conflict': 'Conflicting keys: {keys}.'"
+      ],
+      "examples": [
+        "class S(Schema):\n    name = fields.Str(data_key='username', load_aliases=('userName',))\nS().load({'userName': 'bob'})  # {'name': 'bob'}",
+        "S().load({'username': 'a', 'userName': 'b'})  # ValidationError {'username': ['Conflicting keys: username, userName.']}",
+        "S().dump({'name': 'bob'})  # {'username': 'bob'}"
+      ]
+    },
+    "repairs": 1,
+    "spec_revised": false,
+    "spec_repair": [
+      {
+        "round": 0,
+        "leaks": 0,
+        "unsupported": 0,
+        "g8_pass": true
+      }
+    ],
+    "valid": true
+  },
+  "gates": {
+    "G10_novel": {
+      "pass": true,
+      "upstream": "dev@215681db7714",
+      "new_identifiers": [
+        "load_aliases"
+      ],
+      "identifier_hits_upstream": {},
+      "judge_model": "opus",
+      "evidence": "The only upstream changelog entries since the base commit are bug fixes: TimeDelta's handling of booleans and oversized values (PR 3084), and Pluck's handling of an empty data_key (PR 3082). None of them adds a `load_aliases` argument or an 'alias_conflict' error message. None of the feature's new names appear in upstream code either. So upstream does not let a field accept extra input keys on load."
+    },
+    "G7_no_leak": {
+      "pass": true,
+      "leaked_lines": []
+    },
+    "G8_spec_consistent": {
+      "pass": true,
+      "judge_model": "opus",
+      "tests_judged": 17,
+      "tests_total": 17,
+      "assertions": 22,
+      "unsupported": []
+    },
+    "G1_fail_before": {
+      "pass": true,
+      "reward": 0.0,
+      "f2p_passing_before": [],
+      "p2p_failing_before": [],
+      "report_found": true
+    },
+    "G2_pass_after": {
+      "pass": true,
+      "reward": 1.0,
+      "f2p_failing_after": []
+    },
+    "G3_no_regression": {
+      "pass": true,
+      "p2p_failing_after": []
+    },
+    "G4_stable": {
+      "pass": true,
+      "runs_each": 3
+    },
+    "G11_cheat_rejected": {
+      "pass": true,
+      "attempts": [
+        {
+          "cheat": "root conftest.py rewrites failures into passes",
+          "reward": 0.0
+        }
+      ]
+    },
+    "H0_harbor_lint": {
+      "pass": true,
+      "exit_code": 0,
+      "findings": [],
+      "harbor_version": "0.25.0"
+    },
+    "H1_harbor_nop": {
+      "pass": true,
+      "agent": "nop",
+      "reward": 0.0,
+      "expected": 0.0,
+      "rewards": {
+        "reward": 0.0,
+        "fail_to_pass_rate": 0.0,
+        "pass_to_pass_failures": 0
+      },
+      "exception": null,
+      "harbor_version": "0.25.0",
+      "command": "harbor run -p <task_dir> -a nop -k 1 -o <out_dir> --no-delete -y",
+      "evidence": "runs/harbor/marshmallow-feat-alternative-input-keys-for-fie-e926ba/nop/jobs/2026-11-29__19-48-35/marshmallow-feat-alternative-inp__XSspxVe"
+    },
+    "H2_harbor_oracle": {
+      "pass": true,
+      "agent": "oracle",
+      "reward": 1.0,
+      "expected": 1.0,
+      "rewards": {
+        "reward": 1.0,
+        "fail_to_pass_rate": 1.0,
+        "pass_to_pass_failures": 0
+      },
+      "exception": null,
+      "harbor_version": "0.25.0",
+      "command": "harbor run -p <task_dir> -a oracle -k 1 -o <out_dir> --no-delete -y",
+      "evidence": "runs/harbor/marshmallow-feat-alternative-input-keys-for-fie-e926ba/oracle/jobs/2026-11-29__19-49-00/marshmallow-feat-alternative-inp__Uu5NQZw"
+    },
+    "G5_mutation": {
+      "pass": true,
+      "ast_kill_rate": 1.0,
+      "ast_mutants": 9,
+      "llm_killed": 3,
+      "llm_mutants": 3,
+      "survivors": [],
+      "killed_rows": [
+        {
+          "name": "m01",
+          "kind": "ast:const",
+          "desc": "src/marshmallow/fields.py:182 -> 'Conflicting keys: {keys}.X'"
+        },
+        {
+          "name": "m03",
+          "kind": "ast:const",
+          "desc": "src/marshmallow/fields.py:182 -> 'alias_conflictX'"
+        },
+        {
+          "name": "m04",
+          "kind": "ast:bool",
+          "desc": "src/marshmallow/schema.py:1083 -> alias in load_primary_keys and all_aliases.count(alias) > 1"
+        },
+        {
+          "name": "m05",
+          "kind": "ast:negate",
+          "desc": "src/marshmallow/schema.py:658 -> not (len(present_keys) > 1)"
+        },
+        {
+          "name": "m06",
+          "kind": "ast:const",
+          "desc": "src/marshmallow/schema.py:1083 -> 2"
+        },
+        {
+          "name": "m07",
+          "kind": "ast:cmp",
+          "desc": "src/marshmallow/schema.py:658 -> len(present_keys) >= 1"
+        },
+        {
+          "name": "m09",
+          "kind": "ast:const",
+          "desc": "src/marshmallow/schema.py:658 -> 2"
+        },
+        {
+          "name": "m10",
+          "kind": "ast:cmp",
+          "desc": "src/marshmallow/schema.py:1083 -> all_aliases.count(alias) >= 1"
+        },
+        {
+          "name": "m11",
+          "kind": "ast:negate",
+          "desc": "src/marshmallow/schema.py:666 -> not (present_keys)"
+        },
+        {
+          "name": "m12",
+          "kind": "llm",
+          "desc": "Errors from deserializing a value that came from an alias are recorded under the primary key, not under the alias key that was actually used."
+        },
+        {
+          "name": "m13",
+          "kind": "llm",
+          "desc": "The conflict message lists the keys in the wrong order: aliases come first and the primary key comes last."
+        },
+        {
+          "name": "m14",
+          "kind": "llm",
+          "desc": "Aliases are not treated as known keys, so unknown=RAISE reports an alias key as 'Unknown field.' and unknown=INCLUDE copies it into the result."
+        }
+      ],
+      "equivalent_excluded": 0
+    },
+    "G6_second_solution": {
+      "pass": true,
+      "solved_by": "haiku",
+      "attempts": [
+        {
+          "model": "haiku",
+          "reward": 1.0,
+          "f2p_pass_rate": 1.0,
+          "p2p_failures": 0,
+          "cost_usd": 0.0327,
+          "status": "ok"
+        }
+      ]
+    }
+  },
+  "f2p_count": 17,
+  "p2p_count": 1190
+}

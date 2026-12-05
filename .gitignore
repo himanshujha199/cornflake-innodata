@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+.cache/
+workspace/
+jobs/
+docker/certs/*.crt
+runs/*
+!runs/agents/
+runs/agents/**/ws/

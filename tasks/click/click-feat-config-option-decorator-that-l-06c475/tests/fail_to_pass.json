@@ -1,0 +1,19 @@
+[
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_commandline_beats_config",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_custom_loader",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_default_path_loaded_and_missing_default_ignored",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_envvar_beats_config",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_envvar_config_path_and_commandline_override",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_json_config_loaded_with_source",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_missing_envvar_file_errors",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_missing_explicit_file",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_nested_sections_feed_subcommands",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_no_config_uses_default",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_non_mapping_top_level",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_not_exposed_and_help",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_parse_error_message",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_programmatic_default_map_takes_precedence",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_resilient_parsing_loads_and_swallows_errors",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_toml_config",
+ "tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_unknown_extension_without_loader"
+]

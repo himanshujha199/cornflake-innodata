@@ -1,0 +1,204 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+................................x....................................... [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+....................................sssssssssssssssssssss............... [ 63%]
+...ss................................................................... [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+.......s...........FFFFFFFFFFFFFFFFF.................................... [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+............................                                             [100%]
+=================================== FAILURES ===================================
+_____________________ test_json_config_loaded_with_source ______________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:32: in test_json_config_loaded_with_source
+    result = runner.invoke(make_cli(), ["--config", cfg])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+________________________ test_commandline_beats_config _________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:39: in test_commandline_beats_config
+    result = runner.invoke(make_cli(), ["--config", cfg, "--name", "cli"])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+___________________________ test_envvar_beats_config ___________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:47: in test_envvar_beats_config
+    result = runner.invoke(make_cli(), ["--config", cfg], env={"TF_NAME": "env"})
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+_________________________ test_no_config_uses_default __________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:52: in test_no_config_uses_default
+    result = runner.invoke(make_cli(), [])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+_______________________________ test_toml_config _______________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:61: in test_toml_config
+    result = runner.invoke(make_cli(), ["--config", str(p)])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+________________ test_programmatic_default_map_takes_precedence ________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:68: in test_programmatic_default_map_takes_precedence
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+____________________ test_nested_sections_feed_subcommands _____________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:81: in test_nested_sections_feed_subcommands
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+_______________ test_envvar_config_path_and_commandline_override _______________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:102: in test_envvar_config_path_and_commandline_override
+    @click.config_option(envvar="TF_CONFIG")
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+_______________________ test_missing_envvar_file_errors ________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:117: in test_missing_envvar_file_errors
+    @click.config_option(envvar="TF_CONFIG")
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+_____________ test_default_path_loaded_and_missing_default_ignored _____________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:132: in test_default_path_loaded_and_missing_default_ignored
+    @click.config_option(default=cfg)
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+__________________________ test_missing_explicit_file __________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:151: in test_missing_explicit_file
+    result = runner.invoke(make_cli(), ["--config", str(tmp_path / "gone.json")])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+____________________ test_unknown_extension_without_loader _____________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:160: in test_unknown_extension_without_loader
+    result = runner.invoke(make_cli(), ["--config", str(p)])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+______________________________ test_custom_loader ______________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:178: in test_custom_loader
+    @click.config_option(loader=loader)
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+___________________________ test_parse_error_message ___________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:191: in test_parse_error_message
+    result = runner.invoke(make_cli(), ["--config", str(p)])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+__________________________ test_non_mapping_top_level __________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:211: in test_non_mapping_top_level
+    result = runner.invoke(make_cli(), ["--config", cfg])
+                           ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+_______________ test_resilient_parsing_loads_and_swallows_errors _______________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:217: in test_resilient_parsing_loads_and_swallows_errors
+    cli = make_cli()
+          ^^^^^^^^^^
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:22: in make_cli
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+__________________________ test_not_exposed_and_help ___________________________
+tests/test_tf_config-option-decorator-that-loads-a-fil.py:238: in test_not_exposed_and_help
+    @click.config_option()
+     ^^^^^^^^^^^^^^^^^^^
+src/click/__init__.py:144: in __getattr__
+    raise AttributeError(name)
+E   AttributeError: config_option
+=========================== short test summary info ============================
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_json_config_loaded_with_source
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_commandline_beats_config
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_envvar_beats_config
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_no_config_uses_default
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_toml_config
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_programmatic_default_map_takes_precedence
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_nested_sections_feed_subcommands
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_envvar_config_path_and_commandline_override
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_missing_envvar_file_errors
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_default_path_loaded_and_missing_default_ignored
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_missing_explicit_file
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_unknown_extension_without_loader
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_custom_loader
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_parse_error_message
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_non_mapping_top_level
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_resilient_parsing_loads_and_swallows_errors
+FAILED tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_not_exposed_and_help
+17 failed, 2434 passed, 24 skipped, 31000 deselected, 1 xfailed in 3.60s

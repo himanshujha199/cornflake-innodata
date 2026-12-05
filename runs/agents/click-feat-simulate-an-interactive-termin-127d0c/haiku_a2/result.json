@@ -1,0 +1,15 @@
+{
+  "task": "click-feat-simulate-an-interactive-termin-127d0c",
+  "model": "haiku",
+  "attempt": 2,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.0525,
+  "turns": 38,
+  "duration_s": 194.4,
+  "patch_bytes": 14463,
+  "status": "ok",
+  "error": "",
+  "task_hash": "036126c78d30f6d7"
+}

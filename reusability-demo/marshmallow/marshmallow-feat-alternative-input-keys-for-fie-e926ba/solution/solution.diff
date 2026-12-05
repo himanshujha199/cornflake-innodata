@@ -1,0 +1,136 @@
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -90,6 +90,7 @@
+     dump_only: bool
+     error_messages: types.ErrorMessages | None
+     metadata: typing.Mapping[str, typing.Any] | None
++    load_aliases: types.StrSequenceOrSet
+ 
+ 
+ def _resolve_field_instance(cls_or_instance: Field | type[Field]) -> Field:
+@@ -148,6 +149,9 @@
+         HTTP API, this effectively marks the field as "read-only".
+     :param error_messages: Overrides for `Field.default_error_messages`.
+     :param metadata: Extra information to be stored as field metadata.
++    :param load_aliases: Alternative keys accepted in the input of `load`
++        when the primary key (``data_key`` or field name) is absent.
++        Aliases have no effect on serialization.
+ 
+     .. versionchanged:: 3.0.0b8
+         Add ``data_key`` parameter for specifying the key in the input and
+@@ -175,6 +179,7 @@
+         "required": "Missing data for required field.",
+         "null": "Field may not be null.",
+         "validator_failed": "Invalid value.",
++        "alias_conflict": "Conflicting keys: {keys}.",
+     }
+ 
+     def __init__(
+@@ -197,7 +202,13 @@
+         dump_only: bool = False,
+         error_messages: types.ErrorMessages | None = None,
+         metadata: typing.Mapping[str, typing.Any] | None = None,
++        load_aliases: types.StrSequenceOrSet = (),
+     ) -> None:
++        if not utils.is_collection(load_aliases):
++            raise StringNotCollectionError(
++                '"load_aliases" should be a collection of strings.'
++            )
++        self.load_aliases: tuple[str, ...] = tuple(load_aliases)
+         self.dump_default = dump_default
+         self.load_default = load_default
+ 
+diff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py
+--- a/src/marshmallow/schema.py
++++ b/src/marshmallow/schema.py
+@@ -648,7 +648,24 @@
+                 field_name = (
+                     field_obj.data_key if field_obj.data_key is not None else attr_name
+                 )
+-                raw_value = data.get(field_name, missing)
++                input_key = field_name
++                if field_obj.load_aliases:
++                    present_keys = [
++                        key
++                        for key in (field_name, *field_obj.load_aliases)
++                        if key in data
++                    ]
++                    if len(present_keys) > 1:
++                        conflict = field_obj.make_error(
++                            "alias_conflict", keys=", ".join(present_keys)
++                        )
++                        error_store.store_error(
++                            conflict.messages, field_name, index=index
++                        )
++                        continue
++                    if present_keys:
++                        input_key = present_keys[0]
++                raw_value = data.get(input_key, missing)
+                 if raw_value is missing:
+                     # Ignore missing field if we're allowed to.
+                     if partial is True or (
+@@ -668,7 +685,7 @@
+                     d_kwargs["partial"] = partial
+ 
+                 def getter(
+-                    val, field_obj=field_obj, field_name=field_name, d_kwargs=d_kwargs
++                    val, field_obj=field_obj, field_name=input_key, d_kwargs=d_kwargs
+                 ):
+                     return field_obj.deserialize(
+                         val,
+@@ -680,7 +697,7 @@
+                 value = self._call_and_store(
+                     getter_func=getter,
+                     data=raw_value,
+-                    field_name=field_name,
++                    field_name=input_key,
+                     error_store=error_store,
+                     index=index,
+                 )
+@@ -688,10 +705,14 @@
+                     key = field_obj.attribute or attr_name
+                     set_value(ret_d, key, value)
+             if unknown != EXCLUDE:
+-                fields = {
+-                    field_obj.data_key if field_obj.data_key is not None else field_name
+-                    for field_name, field_obj in self.load_fields.items()
+-                }
++                fields = set()
++                for field_name, field_obj in self.load_fields.items():
++                    fields.add(
++                        field_obj.data_key
++                        if field_obj.data_key is not None
++                        else field_name
++                    )
++                    fields.update(field_obj.load_aliases)
+                 for key in set(data) - fields:
+                     value = data[key]
+                     if unknown == INCLUDE:
+@@ -1047,6 +1068,26 @@
+                 "Check the following field names and "
+                 f"attribute arguments: {list(attributes_duplicates)}"
+             )
++        load_primary_keys = [
++            field_obj.data_key if field_obj.data_key is not None else name
++            for name, field_obj in load_fields.items()
++        ]
++        all_aliases = [
++            alias
++            for field_obj in load_fields.values()
++            for alias in field_obj.load_aliases
++        ]
++        alias_collisions = {
++            alias
++            for alias in all_aliases
++            if alias in load_primary_keys or all_aliases.count(alias) > 1
++        }
++        if alias_collisions:
++            raise ValueError(
++                "The load_aliases argument for one or more fields collides "
++                "with another field's name, data_key or load_aliases argument. "
++                f"Check the following aliases: {sorted(alias_collisions)}"
++            )
+ 
+         self.fields = fields_dict
+         self.dump_fields = dump_fields

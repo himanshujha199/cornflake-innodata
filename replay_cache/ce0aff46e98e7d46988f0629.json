@@ -1,0 +1,220 @@
+{
+ "model": "opus",
+ "system": "You audit coding-task specifications against the hidden tests that will grade them.\nAssume you have NEVER seen this library: ignore anything you know about it. The engineer\ndoing the task knows only the instruction text plus the code already in the repo.\n\nFor EACH assert (or pytest.raises / expected exception) in the tests, decide:\n- supported: the instruction text states this behaviour (the value, format, exception type,\n  default, boundary rule, name...), or it follows by plain logic from stated rules.\n  Give the exact supporting text from the instruction in \"quote\", copied character for character\n  (a short contiguous excerpt is best).\n- unsupported: the engineer would have to guess or use outside knowledge of this library.\n  Put \"\" in quote and say what is missing.\nCalling, constructing or importing the function named in the Interface section is always supported.\nBe strict and literal.",
+ "prompt": "## Instruction\n# Simulate an interactive terminal in CliRunner (tty option)\n\nCode paths that only run when output goes to a terminal can't be tested with CliRunner today. This covers progress bar rendering, click.clear(), click.pause() and pager selection. CliRunner's isolated streams never report isatty(), so those code paths are always skipped. Users want an opt-in way to make the isolated streams look like a terminal, so the TTY code paths actually run and their output lands in result.output. The pager must not spawn a real subprocess in tests, and calls that would touch the real terminal (raw mode) must stay away from it.\n\n## Requirements\n- CliRunner accepts a new keyword argument `tty: bool = False`, stored as the attribute `runner.tty`. CliRunner.invoke accepts a new keyword argument `tty: bool | None = None`. When it is None the runner's value is used, otherwise the invoke value overrides the runner's (both True over False and False over True). CliRunner.isolation also accepts `tty: bool | None = None` with the same resolution.\n- With tty enabled, sys.stdin, sys.stdout and sys.stderr inside the isolation all return True from isatty(). With tty disabled (the default), all three return False, exactly as before.\n- With tty enabled, click.progressbar writing to the default stdout renders the terminal form of the bar into result.output. Each rendered line is prefixed with click._termui_impl.BEFORE_BAR, and click._termui_impl.AFTER_BAR is written when the bar finishes, so the output ends with AFTER_BAR. With invoke(color=True) the escape codes are kept. Without tty, a progress bar still only prints its label once followed by a newline, e.g. output 'L\\n' for label 'L'.\n- With tty enabled, a progress bar created with width=0 (autowidth) uses the runner's forced terminal width of 80 columns instead of querying the real terminal. Environment variables such as COLUMNS are ignored for this. Example: label 'L', show_percent=False, show_eta=False and the default bar_template give a 5-character frame, so the final rendered line is 'L  [' + '#'*75 + ']'.\n- With tty enabled, click.clear() writes '\\x1b[2J\\x1b[1;1H' to stdout. Colour stripping is still controlled by invoke's `color` argument, not by tty. With color=True the output is exactly that sequence. With the default color=False the sequence is stripped and the output is empty. Without tty, click.clear() writes nothing.\n- With tty enabled, click.pause() prints its info message (default 'Press any key to continue...') without a newline. It then consumes exactly one character from the runner's input, without echoing it, through the runner's patched getchar, and then prints a newline. Example: with input 'ab', pause() followed by echoing repr(sys.stdin.read()) gives 'Press any key to continue...\\n\\'b\\'\\n'. A custom info such as 'Go' gives 'Go\\n'. Without tty, pause() does nothing and consumes no input.\n- With tty enabled, the pager (click.echo_via_pager / click.get_pager_file) never spawns a subprocess, even if PAGER is set. It falls back to the null pager writing to captured stdout, e.g. echo_via_pager('hello') gives output 'hello\\n'. ANSI stripping in the pager follows invoke's `color` argument when no explicit pager color is given. With color=False, styled text is written unstyled. With color=True, the styles are preserved.\n- With tty enabled, click.termui.raw_terminal() is a context manager that yields -1 and does not touch the real terminal.\n- All patches are applied only for the duration of the isolation and are restored afterwards. The default tty=False keeps the previous behaviour exactly.\n\n## Interface\n```python\nclick.testing.CliRunner(charset: str = 'utf-8', env=None, echo_stdin: bool = False, catch_exceptions: bool = True, capture: CaptureMode = 'sys', tty: bool = False)\n```\n```python\nclick.testing.CliRunner.invoke(cli, args=None, input=None, env=None, catch_exceptions=None, color: bool = False, tty: bool | None = None, **extra) -> Result\n```\n```python\nclick.testing.CliRunner.isolation(input=None, env=None, color: bool = False, tty: bool | None = None)\n```\n\n## Examples\n- runner = CliRunner(tty=True); runner.invoke(cli, color=True)  # click.clear() -> output '\\x1b[2J\\x1b[1;1H'\n- CliRunner().invoke(cli, tty=True)  # sys.stdout.isatty() is True inside cli\n- CliRunner(tty=True).invoke(cli, tty=False)  # behaves like today\n- CliRunner(tty=True).invoke(pause_cli, input='ab')  # 'Press any key to continue...\\n' and 'b' left on stdin\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Hidden tests\n```python\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_clear_with_tty_and_color\ndef test_clear_with_tty_and_color():\n    result = CliRunner(tty=True).invoke(clear_cli, color=True)\n    assert result.output == \"\\033[2J\\033[1;1H\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_clear_with_tty_color_stripped\ndef test_clear_with_tty_color_stripped():\n    result = CliRunner(tty=True).invoke(clear_cli)\n    assert result.output == \"\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_invoke_overrides_runner\ndef test_invoke_overrides_runner():\n    assert CliRunner(tty=True).invoke(isatty_cli, tty=False).output == (\n        \"False False False\\n\"\n    )\n    assert CliRunner().invoke(isatty_cli, tty=True).output == \"True True True\\n\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_isolation_tty\ndef test_isolation_tty():\n    runner = CliRunner()\n    with runner.isolation(tty=True):\n        assert sys.stdout.isatty()\n        assert sys.stdin.isatty()\n    with runner.isolation():\n        assert not sys.stdout.isatty()\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_color_follows_color_argument\n@pytest.mark.parametrize(\n    (\"color\", \"expected\"),\n    [(False, \"hi\\n\"), (True, click.style(\"hi\", fg=\"red\") + \"\\n\")],\n)\ndef test_pager_color_follows_color_argument(color, expected):\n    @click.command()\n    def cli():\n        click.echo_via_pager(click.style(\"hi\", fg=\"red\"))\n\n    result = CliRunner(tty=True).invoke(cli, color=color)\n    assert result.output == expected\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_no_subprocess\ndef test_pager_no_subprocess(monkeypatch):\n    def boom(*a, **kw):\n        raise AssertionError(\"subprocess spawned\")\n\n    monkeypatch.setattr(subprocess, \"Popen\", boom)\n    monkeypatch.setattr(subprocess, \"call\", boom)\n\n    @click.command()\n    def cli():\n        click.echo_via_pager(\"hello\")\n\n    result = CliRunner(tty=True).invoke(cli, env={\"PAGER\": \"less\"})\n    assert result.exception is None\n    assert result.output == \"hello\\n\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pause_custom_info\ndef test_pause_custom_info():\n    result = CliRunner(tty=True).invoke(pause_cli, [\"--info\", \"Go\"], input=\"xyz\")\n    assert result.output == \"Go\\n'yz'\\n\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pause_with_tty_consumes_one_char\ndef test_pause_with_tty_consumes_one_char():\n    result = CliRunner(tty=True).invoke(pause_cli, input=\"ab\")\n    assert result.exception is None\n    assert result.output == \"Press any key to continue...\\n'b'\\n\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_progressbar_autowidth_uses_forced_width\ndef test_progressbar_autowidth_uses_forced_width():\n    @click.command()\n    def cli():\n        with click.progressbar(\n            range(3), label=\"L\", width=0, show_percent=False, show_eta=False\n        ) as bar:\n            for _ in bar:\n                pass\n\n    result = CliRunner(tty=True).invoke(cli, color=True, env={\"COLUMNS\": \"200\"})\n    assert result.exception is None\n    expected = BEFORE_BAR + \"L  [\" + \"#\" * 75 + \"]\" + AFTER_BAR\n    assert result.output.endswith(expected)\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_progressbar_renders_with_tty\ndef test_progressbar_renders_with_tty():\n    @click.command()\n    def cli():\n        with click.progressbar(range(3), label=\"L\") as bar:\n            for _ in bar:\n                pass\n\n    result = CliRunner(tty=True).invoke(cli, color=True)\n    assert result.exception is None\n    assert BEFORE_BAR in result.output\n    assert result.output.endswith(AFTER_BAR)\n    assert \"#\" in result.output\n    assert result.output != \"L\\n\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_raw_terminal_with_tty\ndef test_raw_terminal_with_tty():\n    @click.command()\n    def cli():\n        with click.termui.raw_terminal() as fd:\n            click.echo(fd)\n\n    result = CliRunner(tty=True).invoke(cli)\n    assert result.exception is None\n    assert result.output == \"-1\\n\"\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_runner_tty_attribute_default\ndef test_runner_tty_attribute_default():\n    assert CliRunner().tty is False\n    assert CliRunner(tty=True).tty is True\n\n\n# tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_streams_report_tty\ndef test_streams_report_tty():\n    result = CliRunner(tty=True).invoke(isatty_cli)\n    assert result.output == \"True True True\\n\"\n\n```\n\nAudit every assertion above.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "assertions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "test": {
+       "type": "string"
+      },
+      "assertion": {
+       "type": "string",
+       "description": "the assert / raises line, abbreviated"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "supported",
+        "unsupported"
+       ]
+      },
+      "quote": {
+       "type": "string"
+      },
+      "missing": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "test",
+      "assertion",
+      "verdict",
+      "quote",
+      "missing"
+     ]
+    }
+   }
+  },
+  "required": [
+   "assertions"
+  ]
+ },
+ "salt": "v2:",
+ "output": {
+  "assertions": [
+   {
+    "test": "test_clear_with_tty_and_color",
+    "assertion": "result.output == \"\\033[2J\\033[1;1H\"",
+    "verdict": "supported",
+    "quote": "With color=True the output is exactly that sequence.",
+    "missing": ""
+   },
+   {
+    "test": "test_clear_with_tty_color_stripped",
+    "assertion": "result.output == \"\"",
+    "verdict": "supported",
+    "quote": "With the default color=False the sequence is stripped and the output is empty.",
+    "missing": ""
+   },
+   {
+    "test": "test_invoke_overrides_runner",
+    "assertion": "CliRunner(tty=True).invoke(isatty_cli, tty=False).output == \"False False False\\n\"",
+    "verdict": "supported",
+    "quote": "otherwise the invoke value overrides the runner's (both True over False and False over True)",
+    "missing": ""
+   },
+   {
+    "test": "test_invoke_overrides_runner",
+    "assertion": "CliRunner().invoke(isatty_cli, tty=True).output == \"True True True\\n\"",
+    "verdict": "supported",
+    "quote": "otherwise the invoke value overrides the runner's (both True over False and False over True)",
+    "missing": ""
+   },
+   {
+    "test": "test_isolation_tty",
+    "assertion": "assert sys.stdout.isatty()",
+    "verdict": "supported",
+    "quote": "With tty enabled, sys.stdin, sys.stdout and sys.stderr inside the isolation all return True from isatty().",
+    "missing": ""
+   },
+   {
+    "test": "test_isolation_tty",
+    "assertion": "assert sys.stdin.isatty()",
+    "verdict": "supported",
+    "quote": "With tty enabled, sys.stdin, sys.stdout and sys.stderr inside the isolation all return True from isatty().",
+    "missing": ""
+   },
+   {
+    "test": "test_isolation_tty",
+    "assertion": "assert not sys.stdout.isatty()",
+    "verdict": "supported",
+    "quote": "With tty disabled (the default), all three return False, exactly as before.",
+    "missing": ""
+   },
+   {
+    "test": "test_pager_color_follows_color_argument",
+    "assertion": "result.output == expected",
+    "verdict": "supported",
+    "quote": "With color=False, styled text is written unstyled. With color=True, the styles are preserved.",
+    "missing": ""
+   },
+   {
+    "test": "test_pager_no_subprocess",
+    "assertion": "result.exception is None",
+    "verdict": "supported",
+    "quote": "the pager (click.echo_via_pager / click.get_pager_file) never spawns a subprocess, even if PAGER is set.",
+    "missing": ""
+   },
+   {
+    "test": "test_pager_no_subprocess",
+    "assertion": "result.output == \"hello\\n\"",
+    "verdict": "supported",
+    "quote": "echo_via_pager('hello') gives output 'hello\\n'",
+    "missing": ""
+   },
+   {
+    "test": "test_pause_custom_info",
+    "assertion": "result.output == \"Go\\n'yz'\\n\"",
+    "verdict": "supported",
+    "quote": "A custom info such as 'Go' gives 'Go\\n'.",
+    "missing": ""
+   },
+   {
+    "test": "test_pause_with_tty_consumes_one_char",
+    "assertion": "result.exception is None",
+    "verdict": "supported",
+    "quote": "It then consumes exactly one character from the runner's input, without echoing it",
+    "missing": ""
+   },
+   {
+    "test": "test_pause_with_tty_consumes_one_char",
+    "assertion": "result.output == \"Press any key to continue...\\n'b'\\n\"",
+    "verdict": "supported",
+    "quote": "with input 'ab', pause() followed by echoing repr(sys.stdin.read()) gives 'Press any key to continue...\\n\\'b\\'\\n'",
+    "missing": ""
+   },
+   {
+    "test": "test_progressbar_autowidth_uses_forced_width",
+    "assertion": "result.exception is None",
+    "verdict": "supported",
+    "quote": "a progress bar created with width=0 (autowidth) uses the runner's forced terminal width of 80 columns",
+    "missing": ""
+   },
+   {
+    "test": "test_progressbar_autowidth_uses_forced_width",
+    "assertion": "result.output.endswith(BEFORE_BAR + \"L  [\" + \"#\"*75 + \"]\" + AFTER_BAR)",
+    "verdict": "supported",
+    "quote": "so the final rendered line is 'L  [' + '#'*75 + ']'",
+    "missing": ""
+   },
+   {
+    "test": "test_progressbar_renders_with_tty",
+    "assertion": "result.exception is None",
+    "verdict": "supported",
+    "quote": "click.progressbar writing to the default stdout renders the terminal form of the bar into result.output",
+    "missing": ""
+   },
+   {
+    "test": "test_progressbar_renders_with_tty",
+    "assertion": "BEFORE_BAR in result.output",
+    "verdict": "supported",
+    "quote": "Each rendered line is prefixed with click._termui_impl.BEFORE_BAR",
+    "missing": ""
+   },
+   {
+    "test": "test_progressbar_renders_with_tty",
+    "assertion": "result.output.endswith(AFTER_BAR)",
+    "verdict": "supported",
+    "quote": "so the output ends with AFTER_BAR",
+    "missing": ""
+   },
+   {
+    "test": "test_progressbar_renders_with_tty",
+    "assertion": "\"#\" in result.output",
+    "verdict": "supported",
+    "quote": "the final rendered line is 'L  [' + '#'*75 + ']'",
+    "missing": ""
+   },
+   {
+    "test": "test_progressbar_renders_with_tty",
+    "assertion": "result.output != \"L\\n\"",
+    "verdict": "supported",
+    "quote": "renders the terminal form of the bar into result.output",
+    "missing": ""
+   },
+   {
+    "test": "test_raw_terminal_with_tty",
+    "assertion": "result.exception is None; result.output == \"-1\\n\"",
+    "verdict": "supported",
+    "quote": "click.termui.raw_terminal() is a context manager that yields -1 and does not touch the real terminal.",
+    "missing": ""
+   },
+   {
+    "test": "test_runner_tty_attribute_default",
+    "assertion": "CliRunner().tty is False; CliRunner(tty=True).tty is True",
+    "verdict": "supported",
+    "quote": "CliRunner accepts a new keyword argument `tty: bool = False`, stored as the attribute `runner.tty`.",
+    "missing": ""
+   },
+   {
+    "test": "test_streams_report_tty",
+    "assertion": "result.output == \"True True True\\n\"",
+    "verdict": "supported",
+    "quote": "With tty enabled, sys.stdin, sys.stdout and sys.stderr inside the isolation all return True from isatty().",
+    "missing": ""
+   }
+  ]
+ },
+ "cost_usd": 0.0911475,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

@@ -1,0 +1,31 @@
+  1/1 Fail_To_Pass_Rate: 1.000 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 0:00:24 0:00:00
+adhoc • oracle
+┏━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┓
+┃ Trials ┃ Exceptions ┃ Fail_To_Pass_Rate ┃ Pass_To_Pass_Failures ┃ Reward ┃
+┡━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━┩
+│      1 │          0 │             1.000 │                 0.000 │  1.000 │
+└────────┴────────────┴───────────────────┴───────────────────────┴────────┘
+
+┏━━━━━━━━┳━━━━━━━┓
+┃ Reward ┃ Count ┃
+┡━━━━━━━━╇━━━━━━━┩
+│ 1.0    │     1 │
+│ 1.0    │     1 │
+│ 0      │     1 │
+└────────┴───────┘
+
+Job Info
+Total runtime: 24s
+Results written to 
+<repo>/runs/harbor/click-feat-unique-value-choi
+ce-for-repeat-35e907/oracle/jobs/2026-11-29__19-32-16/result.json
+Inspect results by running `harbor view 
+<repo>/runs/harbor/click-feat-unique-value-choi
+ce-for-repeat-35e907/oracle/jobs`
+Share results by running `harbor upload 
+<repo>/runs/harbor/click-feat-unique-value-choi
+ce-for-repeat-35e907/oracle/jobs/2026-11-29__19-32-16`
+
+
+--- stderr ---
+fatal: bad revision 'HEAD'

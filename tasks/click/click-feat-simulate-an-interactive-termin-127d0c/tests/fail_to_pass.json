@@ -1,0 +1,16 @@
+[
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_clear_with_tty_and_color",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_clear_with_tty_color_stripped",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_invoke_overrides_runner",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_isolation_tty",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_color_follows_color_argument[False-hi\\n]",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_color_follows_color_argument[True-\\x1b[31mhi\\x1b[0m\\n]",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pager_no_subprocess",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pause_custom_info",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_pause_with_tty_consumes_one_char",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_progressbar_autowidth_uses_forced_width",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_progressbar_renders_with_tty",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_raw_terminal_with_tty",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_runner_tty_attribute_default",
+ "tests/test_tf_simulate-an-interactive-terminal-in-clir.py::test_streams_report_tty"
+]

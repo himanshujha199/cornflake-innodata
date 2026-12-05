@@ -1,0 +1,15 @@
+{
+  "task": "marshmallow-feat-polymorphic-nested-field-selec-ec2721",
+  "model": "haiku",
+  "attempt": 0,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.0313,
+  "turns": 23,
+  "duration_s": 114.2,
+  "patch_bytes": 17036,
+  "status": "ok",
+  "error": "",
+  "task_hash": "36d09440d876a2b7"
+}

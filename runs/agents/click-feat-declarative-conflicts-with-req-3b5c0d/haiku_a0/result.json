@@ -1,0 +1,15 @@
+{
+  "task": "click-feat-declarative-conflicts-with-req-3b5c0d",
+  "model": "haiku",
+  "attempt": 0,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.0388,
+  "turns": 37,
+  "duration_s": 124.2,
+  "patch_bytes": 18114,
+  "status": "ok",
+  "error": "",
+  "task_hash": "688408cfe3fe30f2"
+}

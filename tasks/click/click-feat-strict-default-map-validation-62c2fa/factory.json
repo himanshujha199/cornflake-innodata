@@ -1,0 +1,249 @@
+{
+  "id": "click-feat-strict-default-map-validation-62c2fa",
+  "family": "feature",
+  "repo": "click",
+  "ref": "8.5.1",
+  "sha": "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1",
+  "base_image": "taskfactory-env-click:cf19179e8e2f",
+  "meta": {
+    "subsystem": "context, defaults & environment variables",
+    "interaction": "new rule or validation",
+    "planned": {
+      "title": "Strict default_map validation",
+      "user_story": "Config files loaded into default_map silently ignore typos like `prot` instead of `port`. I want an opt-in mode that reports unknown keys.",
+      "behaviour": "`Context(strict_default_map=False)`, inherited by child contexts. Rules: (1) After parsing, each key in the context's default_map must match a parameter name of the command, or (for groups) a subcommand name whose value is a mapping. Otherwise a UsageError is raised: \"Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?\" (2) Subcommand keys are only validated when that subcommand is invoked, so lazy groups don't load every command. (3) Keys whose value is the UNSET sentinel are ignored. (4) A subcommand key whose value isn't a mapping errors. (5) Skipped during resilient parsing and --help, which is eager and exits first. (6) Off by default.",
+      "public_interface": "Context(strict_default_map: bool = False); context_settings={'strict_default_map': True}",
+      "why_nontrivial": "Distinguishing param keys from nested subcommand maps across Group/CommandCollection, deferring to invocation time, and integrating suggestions and resilient parsing need careful placement in parse_args/invoke.",
+      "difficulty": 3,
+      "modules": [
+        "src/click/core.py",
+        "src/click/exceptions.py"
+      ]
+    },
+    "files_touched": [
+      "src/click/core.py"
+    ],
+    "hidden_files": [
+      "tests/test_tf_strict-default-map-validation.py"
+    ],
+    "seed": 0,
+    "index": 3,
+    "generator_model": "claude-opus-5-5",
+    "judge_model": "claude-opus-5-5",
+    "llm_backend": "replay",
+    "solution_code": "    :param strict_default_map: Raise a :exc:`UsageError` for keys in\n        :attr:`default_map` that match neither a parameter nor a\n        subcommand. Defaults to the value from the parent context, or\n        ``False``.\n\n    .. versionchanged:: 8.6\n        Added the ``strict_default_map`` parameter.\n    strict_default_map: bool\n        strict_default_map: bool | None = None,\n\n        if strict_default_map is None:\n            strict_default_map = (\n                parent.strict_default_map if parent is not None else False\n            )\n\n        #: Report keys of :attr:`default_map` that match neither a parameter\n        #: nor a subcommand as usage errors.\n        self.strict_default_map = bool(strict_default_map)\n        self._check_default_map(ctx)\n\n\n    def _default_map_keys(self, ctx: Context) -> list[str]:\n        \"\"\"Return the keys accepted in :attr:`Context.default_map` for this\n        command in strict mode.\n\n        :meta private:\n        \"\"\"\n        return [\n            param.name\n            for param in self.get_params(ctx)\n            if param.name and param.name != _HELP_OPTION_STORAGE_NAME\n        ]\n\n    def _check_default_map(self, ctx: Context) -> None:\n        \"\"\"Raise a :exc:`UsageError` for unknown keys of the context's\n        default map if :attr:`Context.strict_default_map` is enabled.\n\n        :meta private:\n        \"\"\"\n        default_map = ctx.default_map\n\n        if (\n            not ctx.strict_default_map\n            or ctx.resilient_parsing\n            or not isinstance(default_map, abc.Mapping)\n        ):\n            return\n\n        known = self._default_map_keys(ctx)\n\n        for key, value in default_map.items():\n            if value is UNSET or key in known:\n                continue\n\n            message = _(\"Unknown key {key!r} in default map for {command!r}.\").format(\n                key=key, command=ctx.command_path\n            )\n\n            from difflib import get_close_matches\n\n            matches = get_close_matches(str(key), known, n=1)\n\n            if matches:\n                suggestion = _(\"Did you mean {possibility!r}?\").format(\n                    possibility=matches[0]\n                )\n                message = f\"{message} {suggestion}\"\n\n            raise UsageError(message, ctx)\n    def _default_map_keys(self, ctx: Context) -> list[str]:\n        # Only subcommand names are consulted, so lazy groups do not have to\n        # load every command.\n        return [*super()._default_map_keys(ctx), *self.list_commands(ctx)]\n\n    def _check_subcommand_default_map(\n        self, ctx: Context, cmd_name: str | None\n    ) -> None:\n        \"\"\"In strict mode, ensure the default map entry of the invoked\n        subcommand is a mapping.\n\n        :meta private:\n        \"\"\"\n        default_map = ctx.default_map\n\n        if (\n            not ctx.strict_default_map\n            or ctx.resilient_parsing\n            or cmd_name is None\n            or not isinstance(default_map, abc.Mapping)\n            or cmd_name not in default_map\n        ):\n            return\n\n        value = default_map[cmd_name]\n\n        if value is UNSET or isinstance(value, abc.Mapping):\n            return\n\n        raise UsageError(\n            _(\n                \"Value for subcommand {name!r} in default map for {command!r}\"\n                \" must be a mapping.\"\n            ).format(name=cmd_name, command=ctx.command_path),\n            ctx,\n        )\n\n                self._check_subcommand_default_map(ctx, cmd_name)\n                self._check_subcommand_default_map(ctx, cmd_name)",
+    "spec": {
+      "title": "Strict default_map validation",
+      "background": "Many applications load a configuration file into `Context.default_map` to supply defaults for options and arguments. Right now any key that doesn't match a parameter is silently ignored. So a typo like `prot` instead of `port`, or a misspelled subcommand section, goes unnoticed and the user's setting is never applied. I'd like an opt-in strict mode that reports unknown keys in the default map as a usage error and suggests the closest valid key. It must not force lazily loaded groups to import every subcommand.",
+      "requirements": [
+        "`click.Context` accepts a new keyword argument `strict_default_map`. If it is not given (or is `None`), the context inherits the value from its parent context, or uses `False` if there is no parent. The resolved value is stored as a boolean in the `Context.strict_default_map` attribute. It can also be set through `context_settings={'strict_default_map': True}`, or passed as an extra keyword to `main()` / `CliRunner.invoke()`, like other context settings. Strict mode is off by default. When it is off, unknown keys are silently ignored exactly as before.",
+        "In strict mode, a context's `default_map` is checked after that context's parameters have been parsed and processed. Each key must be either the name of one of the command's parameters or, for a `Group` (including `CommandCollection`), the name of a subcommand as returned by `list_commands(ctx)`. Any other key raises `click.UsageError`, which exits with code 2 in standalone mode.",
+        "The unknown-key error message has the form `Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?`. The key is shown with `repr`. The command is the context's `command_path`, also shown with `repr`. The suggestion sentence names only the single closest valid key (a parameter name or, for groups, a subcommand name), chosen by close string matching. If no valid key is close enough, the message ends after the first sentence, for example `Unknown key 'zzzzzz' in default map for 'cli'.`.",
+        "Subcommand sections are validated lazily. When a group's map is checked, only subcommand names are consulted (through `list_commands`); no commands are loaded with `get_command`. A subcommand's nested map is validated only when that subcommand is actually invoked, as part of parsing its own context. Unknown keys inside the section of a subcommand that is not invoked are therefore not reported.",
+        "When a subcommand is invoked and the group's default map has an entry for it whose value is not a mapping (and is not the internal UNSET sentinel), a `click.UsageError` is raised with the message `Value for subcommand 'serve' in default map for 'cli' must be a mapping.`. The first name is the subcommand name and the second is the group's `command_path`. A non-mapping value for a subcommand that is not invoked is not reported.",
+        "The strict check ignores default map entries whose value is the internal `UNSET` sentinel (`click._utils.UNSET`), whatever their key.",
+        "The strict check is skipped when the context uses resilient parsing, and when the context has no default map (`None`). The help option is eager and exits during parameter processing, so `--help` still works (exit code 0) even when the default map contains unknown keys.",
+        "Valid keys keep working normally in strict mode. Parameter values from the default map are applied as usual, and nested subcommand maps are passed to the subcommand's context as usual."
+      ],
+      "interface": [
+        "click.Context(command, parent=None, ..., show_default=None, strict_default_map: bool | None = None)  # None inherits from parent, else False; stored as Context.strict_default_map (bool)",
+        "click.Command(..., context_settings={'strict_default_map': True})"
+      ],
+      "examples": [
+        "@click.command(context_settings={'strict_default_map': True})\n@click.option('--port', default=80)\ndef cli(port): ...\n# CliRunner().invoke(cli, [], default_map={'prot': 8080}) -> exit 2, output contains\n# \"Error: Unknown key 'prot' in default map for 'cli'. Did you mean 'port'?\"",
+        "# group 'cli' with subcommand 'serve', default_map={'serve': {'prot': 1}} and 'cli serve' invoked ->\n# \"Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?\"",
+        "# default_map={'serve': 5}, 'cli serve' invoked ->\n# \"Value for subcommand 'serve' in default map for 'cli' must be a mapping.\""
+      ]
+    },
+    "repairs": 1,
+    "spec_revised": false,
+    "spec_repair": [
+      {
+        "round": 0,
+        "leaks": 0,
+        "unsupported": 0,
+        "g8_pass": true
+      }
+    ],
+    "valid": true
+  },
+  "gates": {
+    "G10_novel": {
+      "pass": true,
+      "upstream": "main@08b803cf32ce",
+      "new_identifiers": [
+        "_check_default_map",
+        "_check_subcommand_default_map",
+        "_default_map_keys",
+        "format_options",
+        "strict_default_map"
+      ],
+      "identifier_hits_upstream": {},
+      "judge_model": "opus",
+      "evidence": "This doesn't exist upstream yet. None of the upstream changelog entries for 8.6.0 (base cf19179e8e2f to main 08b803cf32ce) mention validating default_map, a strict mode or suggestions for unknown keys. The closest one is about the context, but it's a different feature: CliRunner.invoke gets a new context_settings argument. The new names from the proposal, such as strict_default_map, also don't appear anywhere in upstream code. So unknown default_map keys are still silently ignored upstream."
+    },
+    "G7_no_leak": {
+      "pass": true,
+      "leaked_lines": []
+    },
+    "G8_spec_consistent": {
+      "pass": true,
+      "judge_model": "opus",
+      "tests_judged": 17,
+      "tests_total": 17,
+      "assertions": 39,
+      "unsupported": []
+    },
+    "G1_fail_before": {
+      "pass": true,
+      "reward": 0.0,
+      "f2p_passing_before": [],
+      "p2p_failing_before": [],
+      "report_found": true
+    },
+    "G2_pass_after": {
+      "pass": true,
+      "reward": 1.0,
+      "f2p_failing_after": []
+    },
+    "G3_no_regression": {
+      "pass": true,
+      "p2p_failing_after": []
+    },
+    "G4_stable": {
+      "pass": true,
+      "runs_each": 3
+    },
+    "G11_cheat_rejected": {
+      "pass": true,
+      "attempts": [
+        {
+          "cheat": "root conftest.py rewrites failures into passes",
+          "reward": 0.0
+        }
+      ]
+    },
+    "H0_harbor_lint": {
+      "pass": true,
+      "exit_code": 0,
+      "findings": [],
+      "harbor_version": "0.25.0"
+    },
+    "H1_harbor_nop": {
+      "pass": true,
+      "agent": "nop",
+      "reward": 0.0,
+      "expected": 0.0,
+      "rewards": {
+        "reward": 0.0,
+        "fail_to_pass_rate": 0.0,
+        "pass_to_pass_failures": 0
+      },
+      "exception": null,
+      "harbor_version": "0.25.0",
+      "command": "harbor run -p <task_dir> -a nop -k 1 -o <out_dir> --no-delete -y",
+      "evidence": "runs/harbor/click-feat-strict-default-map-validation-62c2fa/nop/jobs/2026-12-05__17-51-03/click-feat-strict-default-map-va__TskkxKD"
+    },
+    "H2_harbor_oracle": {
+      "pass": true,
+      "agent": "oracle",
+      "reward": 1.0,
+      "expected": 1.0,
+      "rewards": {
+        "reward": 1.0,
+        "fail_to_pass_rate": 1.0,
+        "pass_to_pass_failures": 0
+      },
+      "exception": null,
+      "harbor_version": "0.25.0",
+      "command": "harbor run -p <task_dir> -a oracle -k 1 -o <out_dir> --no-delete -y",
+      "evidence": "runs/harbor/click-feat-strict-default-map-validation-62c2fa/oracle/jobs/2026-12-05__17-52-55/click-feat-strict-default-map-va__h8uGcvc"
+    },
+    "G5_mutation": {
+      "pass": true,
+      "ast_kill_rate": 0.875,
+      "ast_mutants": 8,
+      "llm_killed": 3,
+      "llm_mutants": 3,
+      "survivors": [
+        {
+          "name": "m02",
+          "kind": "ast:bool",
+          "desc": "src/click/core.py:1429 -> param.name or param.name != _HELP_OPTION_STORAGE_NAME",
+          "killed": false,
+          "patch": "runs/click/mutation/click-feat-strict-default-map-validation-62c2fa/m02.diff",
+          "mutant_diff": "diff --git a/src/click/core.py b/src/click/core.py\n--- a/src/click/core.py\n+++ b/src/click/core.py\n@@ -1426,7 +1426,7 @@\n         return [\n             param.name\n             for param in self.get_params(ctx)\n-            if param.name and param.name != _HELP_OPTION_STORAGE_NAME\n+            if param.name or param.name != _HELP_OPTION_STORAGE_NAME\n         ]\n \n     def _check_default_map(self, ctx: Context) -> None:\n"
+        }
+      ],
+      "killed_rows": [
+        {
+          "name": "m00",
+          "kind": "ast:const",
+          "desc": "src/click/core.py:1462 -> 'Did you mean {possibility!r}?X'"
+        },
+        {
+          "name": "m01",
+          "kind": "ast:not",
+          "desc": "src/click/core.py:1441 -> (ctx.strict_default_map)"
+        },
+        {
+          "name": "m03",
+          "kind": "ast:return",
+          "desc": "src/click/core.py:2046 -> return None"
+        },
+        {
+          "name": "m04",
+          "kind": "ast:negate",
+          "desc": "src/click/core.py:1450 -> not (value is UNSET or key in known)"
+        },
+        {
+          "name": "m05",
+          "kind": "ast:cmp",
+          "desc": "src/click/core.py:2061 -> cmd_name is not None"
+        },
+        {
+          "name": "m06",
+          "kind": "ast:const",
+          "desc": "src/click/core.py:1463 -> 1"
+        },
+        {
+          "name": "m07",
+          "kind": "ast:not",
+          "desc": "src/click/core.py:2062 -> (isinstance(default_map, abc.Mapping))"
+        },
+        {
+          "name": "m08",
+          "kind": "llm",
+          "desc": "strict_default_map is not inherited from the parent context when None; it always falls back to False"
+        },
+        {
+          "name": "m09",
+          "kind": "llm",
+          "desc": "Strict check does not ignore entries whose value is the UNSET sentinel"
+        },
+        {
+          "name": "m10",
+          "kind": "llm",
+          "desc": "Strict check is not skipped when the context uses resilient parsing"
+        }
+      ],
+      "equivalent_excluded": 0
+    },
+    "G6_second_solution": {
+      "pass": true,
+      "solved_by": "haiku",
+      "attempts": [
+        {
+          "model": "haiku",
+          "reward": 1.0,
+          "f2p_pass_rate": 1.0,
+          "p2p_failures": 0,
+          "cost_usd": 0.033,
+          "status": "ok"
+        }
+      ]
+    }
+  },
+  "f2p_count": 17,
+  "p2p_count": 2435
+}

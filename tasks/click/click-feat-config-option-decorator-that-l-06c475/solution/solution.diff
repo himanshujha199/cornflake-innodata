@@ -1,0 +1,185 @@
+diff --git a/src/click/decorators.py b/src/click/decorators.py
+--- a/src/click/decorators.py
++++ b/src/click/decorators.py
+@@ -1,6 +1,8 @@
+ from __future__ import annotations
+ 
++import collections.abc as cabc
+ import inspect
++import os
+ import typing as t
+ from functools import update_wrapper
+ from gettext import gettext as _
+@@ -11,8 +13,12 @@
+ from .core import Group
+ from .core import Option
+ from .core import Parameter
++from .core import ParameterSource
++from .exceptions import BadParameter
+ from .globals import get_current_context
++from .types import Path
+ from .utils import echo
++from .utils import format_filename
+ 
+ if t.TYPE_CHECKING:
+     import typing_extensions as te
+@@ -598,6 +604,148 @@
+     return option(*param_decls, **kwargs)
+ 
+ 
++def _merge_default_maps(
++    base: cabc.Mapping[str, t.Any], overrides: cabc.Mapping[str, t.Any]
++) -> dict[str, t.Any]:
++    """Return a copy of ``base`` updated with ``overrides``. Nested mappings
++    present on both sides are merged recursively, ``overrides`` winning.
++    """
++    rv = dict(base)
++
++    for key, value in overrides.items():
++        existing = rv.get(key)
++
++        if isinstance(existing, cabc.Mapping) and isinstance(value, cabc.Mapping):
++            rv[key] = _merge_default_maps(existing, value)
++        else:
++            rv[key] = value
++
++    return rv
++
++
++def _load_config_by_extension(path: str) -> t.Any:
++    """Load a ``.toml`` or ``.json`` configuration file."""
++    ext = os.path.splitext(path)[1].lower()
++
++    if ext == ".toml":
++        try:
++            import tomllib
++        except ImportError:  # pragma: no cover
++            raise BadParameter(
++                _("Reading TOML configuration files requires Python 3.11 or newer.")
++            ) from None
++
++        with open(path, "rb") as f:
++            return tomllib.load(f)
++
++    import json
++
++    with open(path, encoding="utf-8") as f:
++        return json.load(f)
++
++
++def config_option(
++    *param_decls: str,
++    default: str | os.PathLike[str] | None = None,
++    loader: t.Callable[[str], cabc.Mapping[str, t.Any]] | None = None,
++    **kwargs: t.Any,
++) -> t.Callable[[FC], FC]:
++    """Add a ``--config`` option which reads a configuration file and
++    merges its contents into :attr:`Context.default_map`.
++
++    The option is eager, so the defaults are available to every other
++    parameter. Values passed on the command line or through environment
++    variables still take precedence over the file, and entries already
++    present in ``default_map`` take precedence over the file's entries.
++    Nested sections provide defaults for subcommands.
++
++    :param param_decls: One or more option names. Defaults to the single
++        value ``"--config"``.
++    :param default: Default path of the configuration file. A missing
++        default file is silently ignored.
++    :param loader: Called with the path, must return a mapping. Defaults
++        to :mod:`tomllib` for ``.toml`` files and :mod:`json` for
++        ``.json`` files.
++    :param kwargs: Extra arguments are passed to :func:`option`.
++
++    .. versionadded:: 8.5.0
++    """
++
++    def load(ctx: Context, param: Parameter, value: t.Any) -> None:
++        path = os.fspath(value)
++        filename = format_filename(path)
++
++        if not os.path.exists(path):
++            if ctx.get_parameter_source(param.name) is ParameterSource.DEFAULT:
++                return
++
++            raise BadParameter(
++                _("File {name!r} does not exist.").format(name=filename)
++            )
++
++        if loader is None:
++            ext = os.path.splitext(path)[1].lower()
++
++            if ext not in (".toml", ".json"):
++                raise BadParameter(
++                    _(
++                        "Cannot determine how to load configuration file {name!r}."
++                        " Use a '.toml' or '.json' file, or pass a 'loader'."
++                    ).format(name=filename)
++                )
++
++            load_func: t.Callable[[str], t.Any] = _load_config_by_extension
++        else:
++            load_func = loader
++
++        try:
++            data = load_func(path)
++        except BadParameter:
++            raise
++        except Exception as e:
++            raise BadParameter(
++                _("Could not load configuration file {name!r}: {error}").format(
++                    name=filename, error=e
++                )
++            ) from e
++
++        if not isinstance(data, cabc.Mapping):
++            raise BadParameter(
++                _(
++                    "Configuration file {name!r} must contain a mapping at the"
++                    " top level."
++                ).format(name=filename)
++            )
++
++        if ctx.default_map is None:
++            ctx.default_map = dict(data)
++        else:
++            ctx.default_map = _merge_default_maps(data, ctx.default_map)
++
++    def callback(ctx: Context, param: Parameter, value: t.Any) -> t.Any:
++        if value is None:
++            return value
++
++        try:
++            load(ctx, param, value)
++        except BadParameter:
++            if not ctx.resilient_parsing:
++                raise
++
++        return value
++
++    if not param_decls:
++        param_decls = ("--config",)
++
++    kwargs.setdefault("type", Path(dir_okay=False))
++    kwargs.setdefault("is_eager", True)
++    kwargs.setdefault("expose_value", False)
++    kwargs.setdefault("help", _("Read default values from a configuration file."))
++    kwargs["default"] = default
++    kwargs["callback"] = callback
++    return option(*param_decls, **kwargs)
++
++
+ def help_option(*param_decls: str, **kwargs: t.Any) -> t.Callable[[FC], FC]:
+     """Pre-configured ``--help`` option which immediately prints the help page
+     and exits the program.
+diff --git a/src/click/__init__.py b/src/click/__init__.py
+--- a/src/click/__init__.py
++++ b/src/click/__init__.py
+@@ -17,6 +17,7 @@
+ from .core import ParameterSource as ParameterSource
+ from .decorators import argument as argument
+ from .decorators import command as command
++from .decorators import config_option as config_option
+ from .decorators import confirmation_option as confirmation_option
+ from .decorators import custom_version_option as custom_version_option
+ from .decorators import group as group

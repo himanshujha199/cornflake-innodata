@@ -1,0 +1,149 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+................................x....................................... [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+....................................sssssssssssssssssssss............... [ 63%]
+...ss................................................................... [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+.......s...........FFFFFFFFFFFFFFFF..................................... [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+............................                                             [100%]
+=================================== FAILURES ===================================
+________________________ test_duplicate_option_rejected ________________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:33: in test_duplicate_option_rejected
+    _format_cli(unique=True), ["--format", "json", "--format", "json"]
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_unique-value-choice-for-repeated-options.py:23: in _format_cli
+    "--format", "fmt", multiple=True, type=click.Choice(CHOICES, **choice_kwargs)
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+________________________ test_distinct_values_accepted _________________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:42: in test_distinct_values_accepted
+    _format_cli(unique=True), ["--format", "json", "--format", "csv"]
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_unique-value-choice-for-repeated-options.py:23: in _format_cli
+    "--format", "fmt", multiple=True, type=click.Choice(CHOICES, **choice_kwargs)
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+________________________ test_default_allows_duplicates ________________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:52: in test_default_allows_duplicates
+    assert click.Choice(CHOICES).unique is False
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'Choice' object has no attribute 'unique'
+___________________ test_bad_parameter_raised_non_standalone ___________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:57: in test_bad_parameter_raised_non_standalone
+    _format_cli(unique=True).main(
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_unique-value-choice-for-repeated-options.py:23: in _format_cli
+    "--format", "fmt", multiple=True, type=click.Choice(CHOICES, **choice_kwargs)
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+_______________________ test_case_insensitive_duplicate ________________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:64: in test_case_insensitive_duplicate
+    _format_cli(unique=True, case_sensitive=False),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_unique-value-choice-for-repeated-options.py:23: in _format_cli
+    "--format", "fmt", multiple=True, type=click.Choice(CHOICES, **choice_kwargs)
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+_____________________ test_token_normalize_func_duplicate ______________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:74: in test_token_normalize_func_duplicate
+    "--format", "fmt", multiple=True, type=click.Choice(CHOICES, unique=True)
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+_______________________ test_variadic_argument_duplicate _______________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:86: in test_variadic_argument_duplicate
+    @click.argument("formats", nargs=-1, type=click.Choice(CHOICES, unique=True))
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+______________________ test_nargs_two_argument_duplicate _______________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:101: in test_nargs_two_argument_duplicate
+    @click.argument("pair", nargs=2, type=click.Choice(CHOICES, unique=True))
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+___________________ test_multiple_option_nargs_two_flattened ___________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:113: in test_multiple_option_nargs_two_flattened
+    "--pair", multiple=True, nargs=2, type=click.Choice(CHOICES, unique=True)
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+_____________________ test_single_value_option_unaffected ______________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:125: in test_single_value_option_unaffected
+    @click.option("--format", "fmt", type=click.Choice(CHOICES, unique=True))
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+____________________________ test_envvar_duplicate _____________________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:146: in test_envvar_duplicate
+    type=click.Choice(CHOICES, unique=True),
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+__________________________ test_default_map_duplicate __________________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:162: in test_default_map_duplicate
+    _format_cli(unique=True), [], default_map={"fmt": ["xml", "xml"]}
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_tf_unique-value-choice-for-repeated-options.py:23: in _format_cli
+    "--format", "fmt", multiple=True, type=click.Choice(CHOICES, **choice_kwargs)
+                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+________________________________ test_info_dict ________________________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:169: in test_info_dict
+    info = click.Choice(["a", "b"], unique=True).to_info_dict()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+____________________ test_completion_option_excludes_given _____________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:181: in test_completion_option_excludes_given
+    Option(["--format"], multiple=True, type=click.Choice(CHOICES, unique=True))
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+_______________ test_completion_case_insensitive_excludes_given ________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:197: in test_completion_case_insensitive_excludes_given
+    type=click.Choice(CHOICES, unique=True, case_sensitive=False),
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+___________________ test_completion_argument_excludes_given ____________________
+tests/test_tf_unique-value-choice-for-repeated-options.py:208: in test_completion_argument_excludes_given
+    Argument(["formats"], nargs=-1, type=click.Choice(CHOICES, unique=True))
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Choice.__init__() got an unexpected keyword argument 'unique'
+=========================== short test summary info ============================
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_duplicate_option_rejected
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_distinct_values_accepted
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_default_allows_duplicates
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_bad_parameter_raised_non_standalone
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_case_insensitive_duplicate
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_token_normalize_func_duplicate
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_variadic_argument_duplicate
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_nargs_two_argument_duplicate
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_multiple_option_nargs_two_flattened
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_single_value_option_unaffected
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_envvar_duplicate
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_default_map_duplicate
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_info_dict
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_option_excludes_given
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_case_insensitive_excludes_given
+FAILED tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_argument_excludes_given
+16 failed, 2435 passed, 24 skipped, 31000 deselected, 1 xfailed in 3.72s

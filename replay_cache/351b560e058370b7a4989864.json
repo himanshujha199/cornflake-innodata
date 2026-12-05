@@ -1,0 +1,95 @@
+{
+ "model": "opus",
+ "system": "You create realistic WRONG implementations to test the strength of a test suite.\nGiven a task spec and the correct solution, produce subtly incorrect variants a competent but careless\nengineer might write: off-by-one, a missed edge case from the spec, wrong default, wrong boundary,\nwrong ordering, wrong exception type. Each variant must violate the spec, still be valid Python, and\nlook plausible. Express each as search/replace edits on the solved code (\"search\" must be an exact,\nunique snippet of the solved file).",
+ "prompt": "## Task spec\n# Simulate an interactive terminal in CliRunner (tty option)\n\nCode paths that only run when output goes to a terminal can't be tested with CliRunner today. This covers progress bar rendering, click.clear(), click.pause() and pager selection. CliRunner's isolated streams never report isatty(), so those code paths are always skipped. Users want an opt-in way to make the isolated streams look like a terminal, so the TTY code paths actually run and their output lands in result.output. The pager must not spawn a real subprocess in tests, and calls that would touch the real terminal (raw mode) must stay away from it.\n\n## Requirements\n- CliRunner accepts a new keyword argument `tty: bool = False`, stored as the attribute `runner.tty`. CliRunner.invoke accepts a new keyword argument `tty: bool | None = None`. When it is None the runner's value is used, otherwise the invoke value overrides the runner's (both True over False and False over True). CliRunner.isolation also accepts `tty: bool | None = None` with the same resolution.\n- With tty enabled, sys.stdin, sys.stdout and sys.stderr inside the isolation all return True from isatty(). With tty disabled (the default), all three return False, exactly as before.\n- With tty enabled, click.progressbar writing to the default stdout renders the terminal form of the bar into result.output. Each rendered line is prefixed with click._termui_impl.BEFORE_BAR, and click._termui_impl.AFTER_BAR is written when the bar finishes, so the output ends with AFTER_BAR. With invoke(color=True) the escape codes are kept. Without tty, a progress bar still only prints its label once followed by a newline, e.g. output 'L\\n' for label 'L'.\n- With tty enabled, a progress bar created with width=0 (autowidth) uses the runner's forced terminal width of 80 columns instead of querying the real terminal. Environment variables such as COLUMNS are ignored for this. Example: label 'L', show_percent=False, show_eta=False and the default bar_template give a 5-character frame, so the final rendered line is 'L  [' + '#'*75 + ']'.\n- With tty enabled, click.clear() writes '\\x1b[2J\\x1b[1;1H' to stdout. Colour stripping is still controlled by invoke's `color` argument, not by tty. With color=True the output is exactly that sequence. With the default color=False the sequence is stripped and the output is empty. Without tty, click.clear() writes nothing.\n- With tty enabled, click.pause() prints its info message (default 'Press any key to continue...') without a newline. It then consumes exactly one character from the runner's input, without echoing it, through the runner's patched getchar, and then prints a newline. Example: with input 'ab', pause() followed by echoing repr(sys.stdin.read()) gives 'Press any key to continue...\\n\\'b\\'\\n'. A custom info such as 'Go' gives 'Go\\n'. Without tty, pause() does nothing and consumes no input.\n- With tty enabled, the pager (click.echo_via_pager / click.get_pager_file) never spawns a subprocess, even if PAGER is set. It falls back to the null pager writing to captured stdout, e.g. echo_via_pager('hello') gives output 'hello\\n'. ANSI stripping in the pager follows invoke's `color` argument when no explicit pager color is given. With color=False, styled text is written unstyled. With color=True, the styles are preserved.\n- With tty enabled, click.termui.raw_terminal() is a context manager that yields -1 and does not touch the real terminal.\n- All patches are applied only for the duration of the isolation and are restored afterwards. The default tty=False keeps the previous behaviour exactly.\n\n## Interface\n```python\nclick.testing.CliRunner(charset: str = 'utf-8', env=None, echo_stdin: bool = False, catch_exceptions: bool = True, capture: CaptureMode = 'sys', tty: bool = False)\n```\n```python\nclick.testing.CliRunner.invoke(cli, args=None, input=None, env=None, catch_exceptions=None, color: bool = False, tty: bool | None = None, **extra) -> Result\n```\n```python\nclick.testing.CliRunner.isolation(input=None, env=None, color: bool = False, tty: bool | None = None)\n```\n\n## Examples\n- runner = CliRunner(tty=True); runner.invoke(cli, color=True)  # click.clear() -> output '\\x1b[2J\\x1b[1;1H'\n- CliRunner().invoke(cli, tty=True)  # sys.stdout.isatty() is True inside cli\n- CliRunner(tty=True).invoke(cli, tty=False)  # behaves like today\n- CliRunner(tty=True).invoke(pause_cli, input='ab')  # 'Press any key to continue...\\n' and 'b' left on stdin\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Correct solution (unified diff against the starting code)\n```diff\ndiff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py\n--- a/src/click/_termui_impl.py\n+++ b/src/click/_termui_impl.py\n@@ -38,6 +38,15 @@\n else:\n     BEFORE_BAR = \"\\r\\033[?25l\"\n     AFTER_BAR = \"\\033[?25h\\n\"\n+\n+\n+def _get_terminal_columns() -> int:\n+    \"\"\"Return the number of columns of the terminal. ``CliRunner`` replaces\n+    this during isolation with ``tty=True`` to use a fixed width.\n+    \"\"\"\n+    import shutil\n+\n+    return shutil.get_terminal_size().columns\n \n \n class ProgressBar(t.Generic[V]):\n@@ -261,12 +270,10 @@\n         buf = []\n         # Update width in case the terminal has been resized\n         if self.autowidth:\n-            import shutil\n-\n             old_width = self.width\n             self.width = 0\n             clutter_length = term_len(self.format_progress_line())\n-            new_width = max(0, shutil.get_terminal_size().columns - clutter_length)\n+            new_width = max(0, _get_terminal_columns() - clutter_length)\n             if new_width < old_width and self.max_width is not None:\n                 buf.append(BEFORE_BAR)\n                 buf.append(\" \" * self.max_width)\ndiff --git a/src/click/testing.py b/src/click/testing.py\n--- a/src/click/testing.py\n+++ b/src/click/testing.py\n@@ -12,6 +12,7 @@\n from types import TracebackType\n \n from . import _compat\n+from . import _termui_impl\n from . import formatting\n from . import termui\n from . import utils\n@@ -168,18 +169,31 @@\n     _name: str\n     _mode: str\n     _original_fd: int\n+    _tty: bool\n \n     def __init__(\n         self,\n         buffer: t.BinaryIO,\n         name: str,\n         mode: str,\n+        tty: bool = False,\n         **kwargs: t.Any,\n     ) -> None:\n         super().__init__(buffer, **kwargs)\n         self._name = name\n         self._mode = mode\n         self._original_fd = -1\n+        self._tty = tty\n+\n+    def isatty(self) -> bool:\n+        \"\"\"Report a terminal when ``CliRunner`` simulates one with\n+        ``tty=True``, otherwise delegate to the buffer.\n+\n+        .. versionadded:: 8.5.0\n+        \"\"\"\n+        if self._tty:\n+            return True\n+        return super().isatty()\n \n     def close(self) -> None:\n         \"\"\"The buffer this object contains belongs to some other object,\n@@ -336,6 +350,14 @@\n         ``1`` and ``2`` via :func:`os.dup2` to a temporary file, also catching\n         output from stale stream references, C extensions, and subprocesses.\n         ``fd`` is not supported on Windows.\n+    :param tty: Simulate an interactive terminal: the isolated standard\n+        streams report :meth:`~io.IOBase.isatty` as ``True`` so terminal-only\n+        code paths (progress bars, :func:`~click.clear`, :func:`~click.pause`)\n+        run. Pagers fall back to writing to the captured stdout and\n+        :func:`~click.termui.raw_terminal` does not touch the real terminal.\n+\n+    .. versionchanged:: 8.5.0\n+        Added the ``tty`` parameter.\n \n     .. versionchanged:: 8.4.0\n         Added the ``capture`` parameter. The default ``sys`` mode no longer exposes the\n@@ -355,6 +377,7 @@\n     echo_stdin: bool\n     catch_exceptions: bool\n     capture: CaptureMode\n+    tty: bool\n \n     def __init__(\n         self,\n@@ -363,6 +386,7 @@\n         echo_stdin: bool = False,\n         catch_exceptions: bool = True,\n         capture: CaptureMode = \"sys\",\n+        tty: bool = False,\n     ) -> None:\n         if capture not in {\"sys\", \"fd\"}:\n             raise ValueError(\n@@ -377,6 +401,7 @@\n         self.echo_stdin = echo_stdin\n         self.catch_exceptions = catch_exceptions\n         self.capture = capture\n+        self.tty = tty\n \n     def get_default_prog_name(self, cli: Command) -> str:\n         \"\"\"Given a command object it will return the default program name\n@@ -400,6 +425,7 @@\n         input: str | bytes | t.IO[t.Any] | None = None,\n         env: cabc.Mapping[str, str | None] | None = None,\n         color: bool = False,\n+        tty: bool | None = None,\n     ) -> cabc.Generator[tuple[io.BytesIO, io.BytesIO, io.BytesIO]]:\n         \"\"\"A context manager that sets up the isolation for invoking of a\n         command line tool.  This sets up `<stdin>` with the given input data\n@@ -413,6 +439,11 @@\n         :param env: the environment overrides as dictionary.\n         :param color: whether the output should contain color codes. The\n                       application can still override this explicitly.\n+        :param tty: simulate an interactive terminal. If :data:`None`, the\n+                    value from :class:`CliRunner` is used.\n+\n+        .. versionchanged:: 8.5.0\n+            Added the ``tty`` parameter.\n \n         .. versionadded:: 8.2\n             An additional output stream is returned, which is a mix of\n@@ -428,6 +459,9 @@\n         .. versionchanged:: 4.0\n             Added the ``color`` parameter.\n         \"\"\"\n+        if tty is None:\n+            tty = self.tty\n+\n         bytes_input = make_input_stream(input, self.charset)\n         echo_input = None\n \n@@ -447,7 +481,7 @@\n             )\n \n         sys.stdin = text_input = _NamedTextIOWrapper(\n-            bytes_input, encoding=self.charset, name=\"<stdin>\", mode=\"r\"\n+            bytes_input, encoding=self.charset, name=\"<stdin>\", mode=\"r\", tty=tty\n         )\n \n         if self.echo_stdin:\n@@ -460,6 +494,7 @@\n             encoding=self.charset,\n             name=\"<stdout>\",\n             mode=\"w\",\n+            tty=tty,\n         )\n \n         sys.stderr = _NamedTextIOWrapper(\n@@ -468,6 +503,7 @@\n             name=\"<stderr>\",\n             mode=\"w\",\n             errors=\"backslashreplace\",\n+            tty=tty,\n         )\n \n         @_pause_echo(echo_input)  # type: ignore\n@@ -559,6 +595,32 @@\n             )\n \n         pdb.Pdb.__init__ = _patched_pdb_init  # type: ignore[assignment]\n+\n+        old_pager_contextmanager = _termui_impl._pager_contextmanager\n+        old_raw_terminal = _termui_impl.raw_terminal\n+        old_get_terminal_columns = _termui_impl._get_terminal_columns\n+\n+        if tty:\n+\n+            def _tty_pager_contextmanager(\n+                color: bool | None = None,\n+            ) -> t.ContextManager[tuple[t.TextIO, bool | None]]:\n+                # Never spawn a pager subprocess in tests: write to the\n+                # captured stdout, honoring the runner's color setting.\n+                if color is None:\n+                    color = default_color\n+                return _termui_impl._nullpager(t.cast(t.TextIO, sys.stdout), color)\n+\n+            @contextlib.contextmanager\n+            def _tty_raw_terminal() -> cabc.Iterator[int]:\n+                yield -1\n+\n+            def _tty_get_terminal_columns() -> int:\n+                return formatting.FORCED_WIDTH or 80\n+\n+            _termui_impl._pager_contextmanager = _tty_pager_contextmanager\n+            _termui_impl.raw_terminal = _tty_raw_terminal  # type: ignore[assignment]\n+            _termui_impl._get_terminal_columns = _tty_get_terminal_columns\n \n         old_env = {}\n         try:\n@@ -591,6 +653,9 @@\n             _compat.should_strip_ansi = old__compat_should_strip_ansi\n             formatting.FORCED_WIDTH = old_forced_width\n             pdb.Pdb.__init__ = old_pdb_init  # type: ignore[method-assign]\n+            _termui_impl._pager_contextmanager = old_pager_contextmanager\n+            _termui_impl.raw_terminal = old_raw_terminal\n+            _termui_impl._get_terminal_columns = old_get_terminal_columns\n \n     def invoke(\n         self,\n@@ -600,6 +665,7 @@\n         env: cabc.Mapping[str, str | None] | None = None,\n         catch_exceptions: bool | None = None,\n         color: bool = False,\n+        tty: bool | None = None,\n         **extra: t.Any,\n     ) -> Result:\n         \"\"\"Invokes a command in an isolated environment.  The arguments are\n@@ -622,6 +688,11 @@\n         :param extra: the keyword arguments to pass to :meth:`main`.\n         :param color: whether the output should contain color codes. The\n                       application can still override this explicitly.\n+        :param tty: simulate an interactive terminal. If :data:`None`, the\n+                    value from :class:`CliRunner` is used.\n+\n+        .. versionchanged:: 8.5.0\n+            Added the ``tty`` parameter.\n \n         .. versionadded:: 8.2\n             The result object has the ``output_bytes`` attribute with\n@@ -662,7 +733,9 @@\n             except OSError:\n                 cap_out = cap_err = None\n \n-        with self.isolation(input=input, env=env, color=color) as outstreams:\n+        with self.isolation(\n+            input=input, env=env, color=color, tty=tty\n+        ) as outstreams:\n             # Point the captured streams' fileno() at the saved (original)\n             # fd so that C-level consumers like faulthandler keep working\n             # while fd 1/2 are redirected to the capture tmpfile.\n\n```\n\nProduce 3 distinct wrong variants.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "mutants": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 3,
+    "items": {
+     "type": "object",
+     "properties": {
+      "bug": {
+       "type": "string",
+       "description": "which spec requirement it violates"
+      },
+      "edits": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         },
+         "search": {
+          "type": "string"
+         },
+         "replace": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path",
+         "search",
+         "replace"
+        ]
+       }
+      }
+     },
+     "required": [
+      "bug",
+      "edits"
+     ]
+    }
+   }
+  },
+  "required": [
+   "mutants"
+  ]
+ },
+ "salt": "mutants:click-feat-simulate-an-interactive-termin-127d0c",
+ "output": {
+  "mutants": [
+   {
+    "bug": "invoke(tty=False) no longer overrides a runner created with tty=True (False over True must be honored)",
+    "edits": [
+     {
+      "path": "src/click/testing.py",
+      "search": "        if tty is None:\n            tty = self.tty\n",
+      "replace": "        tty = bool(tty or self.tty)\n"
+     }
+    ]
+   },
+   {
+    "bug": "sys.stderr does not report isatty() True when tty is enabled (all three streams must)",
+    "edits": [
+     {
+      "path": "src/click/testing.py",
+      "search": "            errors=\"backslashreplace\",\n            tty=tty,\n",
+      "replace": "            errors=\"backslashreplace\",\n"
+     }
+    ]
+   },
+   {
+    "bug": "Forced autowidth for progress bars consults COLUMNS env var instead of fixed 80 columns",
+    "edits": [
+     {
+      "path": "src/click/testing.py",
+      "search": "                return formatting.FORCED_WIDTH or 80",
+      "replace": "                import shutil\n\n                return shutil.get_terminal_size(fallback=(80, 24)).columns"
+     }
+    ]
+   }
+  ]
+ },
+ "cost_usd": 0.06479370000000001,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

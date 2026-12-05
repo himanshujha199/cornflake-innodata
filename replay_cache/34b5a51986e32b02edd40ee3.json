@@ -1,0 +1,110 @@
+{
+ "model": "opus",
+ "system": "You review a planned set of coding tasks for an evaluation benchmark. The tasks must be\nsubstantively different: they must differ in behaviour, rules, or interactions. Two tasks are NOT\nsubstantively different if one is a rewording, renaming or trivial variant of the other, or if they\nexercise the same mechanism with different labels. Judge every pair. Be strict.",
+ "prompt": "Planned tasks:\n\n[0] Simulate an interactive terminal in CliRunner\nSubsystem: testing utilities (CliRunner) | Kind: new capability\nBehaviour: `CliRunner(tty=False)` and `invoke(..., tty=None)`, where the invoke value overrides the runner's. Rules: (1) With tty=True, isolated stdin/stdout/stderr return True from isatty(). (2) progressbar then renders bar lines with BEFORE_BAR/AFTER_BAR into result.output. (3) click.clear writes its escape sequence. click.pause prints its info and consumes one char via the patched _getchar. (4) The pager does not spawn a subprocess: get_pager_file falls back to the null pager writing to captured stdout. (5) Color stripping is still governed by the `color` argument, not tty. (6) Terminal width for autowidth progress bars uses formatting.FORCED_WIDTH (80). (7) The default False keeps today's behaviour exactly.\nInterface: CliRunner(tty: bool = False); CliRunner.invoke(..., tty: bool | None = None)\n\n[1] config_option decorator that loads a file into default_map\nSubsystem: decorators & declaration API | Kind: new interaction between existing components\nBehaviour: `@click.config_option('--config', default=None, loader=None, envvar=None)`. Rules: (1) It's an eager option of type Path(dir_okay=False). When given (by command line, envvar or default path) it reads the file with `loader(path) -> Mapping`, which defaults to tomllib for .toml and json for .json. Other extensions without a loader give a BadParameter. (2) The resulting mapping is merged into ctx.default_map (existing entries passed programmatically take precedence), so nested sections feed subcommands via the existing info_name lookup. (3) Precedence stays COMMANDLINE > ENVIRONMENT > DEFAULT_MAP > DEFAULT, and get_parameter_source reports DEFAULT_MAP for config values. (4) A missing explicit file gives a BadParameter. A missing default path is silently ignored. (5) A parse error raises BadParameter with the file name and loader message. A non-mapping top level errors. (6) Skipped in resilient parsing? No: loaded, so completion can see defaults, but errors are swallowed. (7) expose_value=False by default.\nInterface: click.config_option(*param_decls, default=None, loader=None, **kwargs)\n\n[2] Unique-value Choice for repeated options and variadic arguments\nSubsystem: shell completion | Kind: new interaction between existing components\nBehaviour: `Choice(choices, unique=True)`. Rules: (1) When used on a multiple=True option or nargs=-1/nargs>1 argument, after conversion a repeated choice (compared by normalized value, honouring case_sensitive and token_normalize_func) raises BadParameter: \"'json' was given more than once.\" (2) Shell completion for that parameter excludes choices already present in ctx.params from earlier tokens, in both `--format x --format <TAB>` and positional variadic arguments. (3) With nargs=1 and no multiple, unique has no effect. (4) The default False keeps current behaviour. (5) Values from envvar and default_map are also checked. (6) to_info_dict includes `unique`.\nInterface: click.Choice(choices, case_sensitive=True, unique=False)\n\n[3] Strict default_map validation\nSubsystem: context, defaults & environment variables | Kind: new rule or validation\nBehaviour: `Context(strict_default_map=False)`, inherited by child contexts. Rules: (1) After parsing, each key in the context's default_map must match a parameter name of the command, or (for groups) a subcommand name whose value is a mapping. Otherwise a UsageError is raised: \"Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?\" (2) Subcommand keys are only validated when that subcommand is invoked, so lazy groups don't load every command. (3) Keys whose value is the UNSET sentinel are ignored. (4) A subcommand key whose value isn't a mapping errors. (5) Skipped during resilient parsing and --help, which is eager and exits first. (6) Off by default.\nInterface: Context(strict_default_map: bool = False); context_settings={'strict_default_map': True}\n\n[4] Declarative conflicts_with / requires between options\nSubsystem: parameter parsing (options/arguments) | Kind: new rule or validation\nBehaviour: `Option(conflicts_with=[names], requires=[names])` using parameter names. Rules: (1) After all params are processed, for every option whose value source is COMMANDLINE, ENVIRONMENT or PROMPT (i.e. source < DEFAULT_MAP), any named conflicting param that is also explicitly set raises a UsageError: \"Option '--json' cannot be used with '--table'.\" It uses get_error_hint for both, so envvar hints appear when show_envvar is set. (2) For `requires`, a missing or default-sourced required param raises \"Option '--password' requires '--user'.\" (3) Values coming from default or default_map never trigger either rule. (4) Unknown names raise a ValueError when the command's params are first collected (get_params under __debug__). (5) Help text appends `[conflicts with --table]` / `[requires --user]` to the extra bracket. (6) Resilient parsing (completion) skips the checks.\nInterface: Option(conflicts_with: Sequence[str] = (), requires: Sequence[str] = ())\n\nJudge every pair (a<b).",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "pairs": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "a": {
+       "type": "integer"
+      },
+      "b": {
+       "type": "integer"
+      },
+      "substantively_different": {
+       "type": "boolean"
+      },
+      "reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a",
+      "b",
+      "substantively_different",
+      "reason"
+     ]
+    }
+   }
+  },
+  "required": [
+   "pairs"
+  ]
+ },
+ "salt": "distinct:0:0:9,13,10,12,2",
+ "output": {
+  "pairs": [
+   {
+    "a": 0,
+    "b": 1,
+    "substantively_different": true,
+    "reason": "Simulating a TTY in the test runner (isatty, progressbar, pager, clear and pause) has nothing in common with loading a config file into default_map."
+   },
+   {
+    "a": 0,
+    "b": 2,
+    "substantively_different": true,
+    "reason": "Simulating a TTY in the test runner is unrelated to rejecting repeated Choice values and filtering their completions."
+   },
+   {
+    "a": 0,
+    "b": 3,
+    "substantively_different": true,
+    "reason": "Simulating a TTY in the test runner is unrelated to checking default_map keys against parameter and subcommand names."
+   },
+   {
+    "a": 0,
+    "b": 4,
+    "substantively_different": true,
+    "reason": "Simulating a TTY in the test runner is unrelated to conflicts_with/requires rules between options."
+   },
+   {
+    "a": 1,
+    "b": 2,
+    "substantively_different": true,
+    "reason": "Reading a config file into default_map is a different mechanism from enforcing unique Choice values with filtered completion."
+   },
+   {
+    "a": 1,
+    "b": 3,
+    "substantively_different": true,
+    "reason": "Both involve default_map, but 1 fills it from a file (loaders, precedence, parameter source) while 3 checks its keys for typos and raises errors with suggestions. One produces data and the other validates it."
+   },
+   {
+    "a": 1,
+    "b": 4,
+    "substantively_different": true,
+    "reason": "Loading config into default_map is different from conflict and requirement checks between options. The only overlap is that 4 ignores values that came from default_map."
+   },
+   {
+    "a": 2,
+    "b": 3,
+    "substantively_different": true,
+    "reason": "Checking for duplicate values inside one parameter (plus completion filtering) is a different rule from checking default_map keys against the command's structure."
+   },
+   {
+    "a": 2,
+    "b": 4,
+    "substantively_different": true,
+    "reason": "Both add validation, but 2 checks duplicate values within a single parameter's type, while 4 checks relationships between different options based on where each value came from, and adds help text."
+   },
+   {
+    "a": 3,
+    "b": 4,
+    "substantively_different": true,
+    "reason": "Checking default_map keys at the context level is a different thing from conflicts and requirements between options based on how each value was set."
+   }
+  ]
+ },
+ "cost_usd": 0.040385700000000004,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

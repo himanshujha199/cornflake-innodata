@@ -1,0 +1,40 @@
+schema_version = "1.4"
+source = "https://github.com/pallets/click/tree/cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
+artifacts = ["/tmp/agent.patch"]
+
+[task]
+name = "taskfactory/click-feat-unique-value-choice-for-repeat-35e907"
+description = "click: Unique-value Choice for repeated options and variadic arguments"
+keywords = ["feature", "click", "python", "shell completion"]
+
+[metadata]
+repo = "click"
+repo_url = "https://github.com/pallets/click.git"
+base_commit = "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
+base_ref = "8.5.1"
+license = "BSD-3-Clause"
+language = "python"
+test_runner = "pytest"
+task_type = "feature"
+subsystem = "shell completion"
+interaction = "new interaction between existing components"
+fail_to_pass_count = 16
+pass_to_pass_count = 2435
+generator = "aithon-task-factory"
+
+[agent]
+timeout_sec = 3600
+
+[verifier]
+timeout_sec = 900
+network_mode = "no-network"
+environment_mode = "separate"
+
+[[verifier.collect]]
+command = "cd /repo && git add -A && git diff --cached --binary HEAD -- src > /tmp/agent.patch"
+
+[environment]
+build_timeout_sec = 1200
+cpus = 2
+memory_mb = 4096
+workdir = "/repo"

@@ -1,0 +1,148 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+................................x....................................... [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+....................................sssssssssssssssssssss............... [ 63%]
+...ss................................................................... [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+.......s............FFFFFFFFFFFFFFFFF................................... [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+.............................                                            [100%]
+=================================== FAILURES ===================================
+________________ test_context_attribute_default_and_inheritance ________________
+tests/test_tf_strict-default-map-validation.py:53: in test_context_attribute_default_and_inheritance
+    assert ctx.strict_default_map is False
+           ^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'Context' object has no attribute 'strict_default_map'
+_______________________ test_unknown_key_with_suggestion _______________________
+tests/test_tf_strict-default-map-validation.py:65: in test_unknown_key_with_suggestion
+    assert result.exit_code == 2
+E   assert 1 == 2
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+_____________________ test_unknown_key_without_suggestion ______________________
+tests/test_tf_strict-default-map-validation.py:75: in test_unknown_key_without_suggestion
+    assert result.exit_code == 2
+E   assert 1 == 2
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+___________________________ test_extra_kwarg_enables ___________________________
+tests/test_tf_strict-default-map-validation.py:83: in test_extra_kwarg_enables
+    assert result.exit_code == 2
+E   assert 1 == 2
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+____________________ test_raises_usage_error_non_standalone ____________________
+tests/test_tf_strict-default-map-validation.py:90: in test_raises_usage_error_non_standalone
+    cli.main(
+src/click/core.py:1559: in main
+    with self.make_context(prog_name, args, **extra) as ctx:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/click/core.py:1361: in make_context
+    ctx = self.context_class(self, info_name=info_name, parent=parent, **extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Context.__init__() got an unexpected keyword argument 'strict_default_map'
+___________________________ test_valid_keys_applied ____________________________
+tests/test_tf_strict-default-map-validation.py:101: in test_valid_keys_applied
+    assert result.exit_code == 0
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+______________________ test_nested_unknown_key_inherited _______________________
+tests/test_tf_strict-default-map-validation.py:108: in test_nested_unknown_key_inherited
+    assert result.exit_code == 2
+E   assert 1 == 2
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+___________________________ test_group_valid_nested ____________________________
+tests/test_tf_strict-default-map-validation.py:120: in test_group_valid_nested
+    assert result.exit_code == 0
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+_______________________ test_group_unknown_top_level_key _______________________
+tests/test_tf_strict-default-map-validation.py:127: in test_group_unknown_top_level_key
+    assert result.exit_code == 2
+E   assert 1 == 2
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+___________________ test_uninvoked_subcommand_not_validated ____________________
+tests/test_tf_strict-default-map-validation.py:137: in test_uninvoked_subcommand_not_validated
+    assert result.exit_code == 0
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+_________________ test_lazy_group_does_not_load_other_commands _________________
+tests/test_tf_strict-default-map-validation.py:162: in test_lazy_group_does_not_load_other_commands
+    assert result.exit_code == 0, result.output
+E   AssertionError: 
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+______________________ test_non_mapping_subcommand_value _______________________
+tests/test_tf_strict-default-map-validation.py:170: in test_non_mapping_subcommand_value
+    assert result.exit_code == 2
+E   assert 1 == 2
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+________________ test_non_mapping_uninvoked_subcommand_ignored _________________
+tests/test_tf_strict-default-map-validation.py:180: in test_non_mapping_uninvoked_subcommand_ignored
+    assert result.exit_code == 0
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+__________________________ test_unset_values_ignored ___________________________
+tests/test_tf_strict-default-map-validation.py:187: in test_unset_values_ignored
+    assert result.exit_code == 0
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+_________________________ test_resilient_parsing_skips _________________________
+tests/test_tf_strict-default-map-validation.py:193: in test_resilient_parsing_skips
+    ctx = cli.make_context(
+src/click/core.py:1361: in make_context
+    ctx = self.context_class(self, info_name=info_name, parent=parent, **extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: Context.__init__() got an unexpected keyword argument 'strict_default_map'
+____________________________ test_help_not_blocked _____________________________
+tests/test_tf_strict-default-map-validation.py:206: in test_help_not_blocked
+    assert result.exit_code == 0
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+_______________________ test_command_collection_sources ________________________
+tests/test_tf_strict-default-map-validation.py:224: in test_command_collection_sources
+    assert result.exit_code == 0
+E   assert 1 == 0
+E    +  where 1 = <Result TypeError("Context.__init__() got an unexpected keyword argument 'strict_default_map'")>.exit_code
+=========================== short test summary info ============================
+FAILED tests/test_tf_strict-default-map-validation.py::test_context_attribute_default_and_inheritance
+FAILED tests/test_tf_strict-default-map-validation.py::test_unknown_key_with_suggestion
+FAILED tests/test_tf_strict-default-map-validation.py::test_unknown_key_without_suggestion
+FAILED tests/test_tf_strict-default-map-validation.py::test_extra_kwarg_enables
+FAILED tests/test_tf_strict-default-map-validation.py::test_raises_usage_error_non_standalone
+FAILED tests/test_tf_strict-default-map-validation.py::test_valid_keys_applied
+FAILED tests/test_tf_strict-default-map-validation.py::test_nested_unknown_key_inherited
+FAILED tests/test_tf_strict-default-map-validation.py::test_group_valid_nested
+FAILED tests/test_tf_strict-default-map-validation.py::test_group_unknown_top_level_key
+FAILED tests/test_tf_strict-default-map-validation.py::test_uninvoked_subcommand_not_validated
+FAILED tests/test_tf_strict-default-map-validation.py::test_lazy_group_does_not_load_other_commands
+FAILED tests/test_tf_strict-default-map-validation.py::test_non_mapping_subcommand_value
+FAILED tests/test_tf_strict-default-map-validation.py::test_non_mapping_uninvoked_subcommand_ignored
+FAILED tests/test_tf_strict-default-map-validation.py::test_unset_values_ignored
+FAILED tests/test_tf_strict-default-map-validation.py::test_resilient_parsing_skips
+FAILED tests/test_tf_strict-default-map-validation.py::test_help_not_blocked
+FAILED tests/test_tf_strict-default-map-validation.py::test_command_collection_sources
+17 failed, 2435 passed, 24 skipped, 31000 deselected, 1 xfailed in 3.69s

@@ -1,0 +1,19 @@
+[
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_collides_with_other_alias_and_data_key",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_collides_with_other_field_name",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_not_included_with_include",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_not_unknown_raise",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_used_when_primary_absent",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_alias_without_data_key",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_custom_message",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_primary_and_alias",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_conflict_two_aliases_ordered",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_dump_only_field_not_in_collision_check",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_dump_unaffected",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_error_under_used_key",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_partial_alias_counts_as_present",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_primary_key_used",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_second_alias_used",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_string_aliases_raise",
+ "tests/test_tf_alternative-input-keys-for-fields-load-a.py::test_validator_error_under_used_key"
+]

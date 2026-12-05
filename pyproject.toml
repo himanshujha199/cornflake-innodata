@@ -1,0 +1,24 @@
+[project]
+name = "taskfactory"
+version = "0.1.0"
+description = "Generates, validates and calibrates realistic coding tasks from open-source repos."
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=1",
+]
+
+[project.scripts]
+factory = "taskfactory.cli:main"
+
+[dependency-groups]
+dev = [
+    "harbor==0.25.*",
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

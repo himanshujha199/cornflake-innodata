@@ -1,0 +1,15 @@
+{
+  "task": "click-feat-config-option-decorator-that-l-06c475",
+  "model": "haiku",
+  "attempt": 2,
+  "reward": 1.0,
+  "f2p_pass_rate": 1.0,
+  "p2p_failures": 0,
+  "cost_usd": 0.0318,
+  "turns": 17,
+  "duration_s": 117.6,
+  "patch_bytes": 19497,
+  "status": "ok",
+  "error": "",
+  "task_hash": "227d66c6017bc593"
+}

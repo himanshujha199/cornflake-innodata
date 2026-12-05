@@ -1,0 +1,18 @@
+[
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_bad_parameter_raised_non_standalone",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_case_insensitive_duplicate",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_argument_excludes_given",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_case_insensitive_excludes_given",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_completion_option_excludes_given",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_default_allows_duplicates",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_default_map_duplicate",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_distinct_values_accepted",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_duplicate_option_rejected",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_envvar_duplicate",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_info_dict",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_multiple_option_nargs_two_flattened",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_nargs_two_argument_duplicate",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_single_value_option_unaffected",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_token_normalize_func_duplicate",
+ "tests/test_tf_unique-value-choice-for-repeated-options.py::test_variadic_argument_duplicate"
+]

@@ -1,0 +1,477 @@
+diff --git a/CHANGES.md b/CHANGES.md
+index 9fdc700..3579a0e 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -1,3 +1,12 @@
++## Unreleased
++
++- {class}`Choice` accepts `unique=True`. When the parameter takes several values
++  (`multiple=True`, or `nargs` other than 1), giving the same choice twice raises
++  a `BadParameter`, for example `'json' was given more than once.`. Shell
++  completion also stops suggesting choices that were already given. The check
++  applies to command-line, environment variable, `default_map`, default and
++  prompt values. `Choice.to_info_dict()` includes `unique` only when it is enabled.
++
+ ## Version 8.5.1
+ 
+ Released 2026-11-09
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..e0c9f42 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -2615,9 +2615,50 @@ class Parameter(ABC):
+                 return tuple(self.type(x, self, ctx) for x in value)
+ 
+         if self.multiple:
+-            return tuple(convert(x) for x in check_iter(value))
++            rv = tuple(convert(x) for x in check_iter(value))
++        else:
++            rv = convert(value)
++
++        self._check_unique_choices(ctx, rv)
++        return rv
++
++    def _check_unique_choices(self, ctx: Context, value: t.Any) -> None:
++        """If the type is a :class:`~click.types.Choice` with ``unique`` enabled and
++        this parameter takes several values, raise :exc:`BadParameter` when a choice
++        is given more than once.
++
++        The check is skipped during resilient parsing (shell completion).
++        """
++        if not isinstance(self.type, types.Choice) or not self.type.unique:
++            return
++
++        if not (self.multiple or self.nargs != 1):
++            return
++
++        if ctx is not None and ctx.resilient_parsing:
++            return
++
++        if self.multiple and self.nargs != 1:
++            # Each group of ``nargs`` values is a tuple inside the outer tuple.
++            items = [item for group in value for item in group]
++        else:
++            items = list(value)
++
++        seen: set[str] = set()
++
++        for item in items:
++            normalized = self.type.normalize_choice(choice=item, ctx=ctx)
++
++            if normalized in seen:
++                raise BadParameter(
++                    _("{normalized!r} was given more than once.").format(
++                        normalized=normalized
++                    ),
++                    ctx=ctx,
++                    param=self,
++                )
+ 
+-        return convert(value)
++            seen.add(normalized)
+ 
+     def value_is_missing(self, value: t.Any) -> bool:
+         """A value is considered missing if:
+diff --git a/src/click/types.py b/src/click/types.py
+index b6e98a9..adee9a1 100644
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -14,6 +14,7 @@ from gettext import ngettext
+ 
+ from ._compat import _get_argv_encoding
+ from ._compat import open_stream
++from ._utils import UNSET
+ from .exceptions import BadParameter
+ from .utils import _LazyFile
+ from .utils import _safecall
+@@ -332,11 +333,13 @@ if t.TYPE_CHECKING:
+     class ChoiceInfoDict(ParamTypeInfoDict, t.Generic[_ValueT_co]):
+         choices: tuple[_ValueT_co, ...]
+         case_sensitive: bool
++        unique: te.NotRequired[bool]
+ else:
+ 
+     class ChoiceInfoDict(ParamTypeInfoDict):
+         choices: tuple[t.Any, ...]
+         case_sensitive: bool
++        unique: bool
+ 
+ 
+ class Choice(ParamType[_ValueT_co], t.Generic[_ValueT_co]):
+@@ -352,6 +355,13 @@ class Choice(ParamType[_ValueT_co], t.Generic[_ValueT_co]):
+ 
+     :param case_sensitive: Set to false to make choices case
+         insensitive. Defaults to true.
++    :param unique: Set to true to reject a choice that is given more than
++        once when the parameter takes several values (``multiple=True``, or
++        ``nargs`` other than ``1``). Shell completion also stops suggesting
++        choices that were already given. Defaults to false.
++
++    .. versionadded:: 8.6.0
++        The ``unique`` parameter.
+ 
+     .. versionchanged:: 8.4.0
+         Now generic in the choice value type. Parameterize with the type of
+@@ -371,17 +381,23 @@ class Choice(ParamType[_ValueT_co], t.Generic[_ValueT_co]):
+ 
+     choices: tuple[_ValueT_co, ...]
+     case_sensitive: bool
++    unique: bool
+ 
+     def __init__(
+-        self, choices: cabc.Iterable[_ValueT_co], case_sensitive: bool = True
++        self,
++        choices: cabc.Iterable[_ValueT_co],
++        case_sensitive: bool = True,
++        unique: bool = False,
+     ) -> None:
+         self.choices = tuple(choices)
+         self.case_sensitive = case_sensitive
++        self.unique = unique
+ 
+     def to_info_dict(self) -> ChoiceInfoDict[_ValueT_co]:
+         return {
+             "choices": self.choices,
+             "case_sensitive": self.case_sensitive,
++            **({"unique": True} if self.unique else {}),
+             **super().to_info_dict(),
+         }
+ 
+@@ -492,6 +508,36 @@ class Choice(ParamType[_ValueT_co], t.Generic[_ValueT_co]):
+     def __repr__(self) -> str:
+         return _("Choice({choices})").format(choices=list(self.choices))
+ 
++    def _given_normalized(self, ctx: Context, param: Parameter) -> set[str]:
++        """The normalized choices already parsed for a parameter that takes
++        several values, used to leave them out of shell completion when
++        :attr:`unique` is enabled. Values from a default are not counted, since
++        the user has not given them yet.
++        """
++        from .core import ParameterSource
++
++        if not (param.multiple or param.nargs != 1):
++            return set()
++
++        if ctx.get_parameter_source(param.name) in (
++            ParameterSource.DEFAULT,
++            ParameterSource.DEFAULT_MAP,
++        ):
++            return set()
++
++        given = ctx.params.get(param.name)
++
++        if given is None or given is UNSET:
++            return set()
++
++        if param.multiple and param.nargs != 1:
++            # Each group of ``nargs`` values is a tuple inside the outer tuple.
++            values = [value for group in given for value in group]
++        else:
++            values = list(given)
++
++        return {self.normalize_choice(value, ctx) for value in values}
++
+     def shell_complete(
+         self, ctx: Context, param: Parameter, incomplete: str
+     ) -> list[CompletionItem]:
+@@ -501,11 +547,19 @@ class Choice(ParamType[_ValueT_co], t.Generic[_ValueT_co]):
+         :param param: The parameter that is requesting completion.
+         :param incomplete: Value being completed. May be empty.
+ 
++        .. versionchanged:: 8.6.0
++            Choices already given are left out when ``unique`` is enabled.
++
+         .. versionadded:: 8.0
+         """
+         from click.shell_completion import CompletionItem
+ 
+         str_choices = [self.normalize_choice(choice, ctx) for choice in self.choices]
++
++        if self.unique:
++            given = self._given_normalized(ctx, param)
++            str_choices = [c for c in str_choices if c not in given]
++
+         if self.case_sensitive:
+             matched = (c for c in str_choices if c.startswith(incomplete))
+         else:
+diff --git a/tests/test_choice_unique.py b/tests/test_choice_unique.py
+new file mode 100644
+index 0000000..6ea9884
+--- /dev/null
++++ b/tests/test_choice_unique.py
+@@ -0,0 +1,275 @@
++from __future__ import annotations
++
++import os
++
++import pytest
++
++import click
++from click.shell_completion import ShellComplete
++from click.testing import CliRunner
++from click.types import Choice
++
++
++def _complete(cli: click.Command, args: list[str], incomplete: str) -> list[str]:
++    comp = ShellComplete(cli, {}, cli.name or "cli", "_CLI_COMPLETE")
++    return [item.value for item in comp.get_completions(args, incomplete)]
++
++
++def test_default_is_not_unique() -> None:
++    choice = Choice(["a", "b"])
++    assert choice.unique is False
++    assert "unique" not in choice.to_info_dict()
++
++
++def test_info_dict_includes_unique_when_enabled() -> None:
++    assert Choice(["a"], unique=True).to_info_dict() == {
++        "choices": ("a",),
++        "case_sensitive": True,
++        "unique": True,
++        "param_type": "Choice",
++        "name": "choice",
++    }
++    assert Choice(["a"]).to_info_dict() == {
++        "choices": ("a",),
++        "case_sensitive": True,
++        "param_type": "Choice",
++        "name": "choice",
++    }
++
++
++def test_types_module_alias() -> None:
++    assert click.types.Choice(["a"], unique=True).unique is True
++
++
++def test_repeated_multiple_option_rejected() -> None:
++    @click.command()
++    @click.option("--format", multiple=True, type=click.Choice(["json", "csv"], unique=True))
++    def cli(format: tuple[str, ...]) -> None:
++        click.echo(",".join(format))
++
++    runner = CliRunner()
++    result = runner.invoke(cli, ["--format", "json", "--format", "json"])
++    assert result.exit_code == 2
++    assert "Error: Invalid value for '--format': 'json' was given more than once." in result.output
++
++    result = runner.invoke(cli, ["--format", "json", "--format", "csv"])
++    assert result.exit_code == 0
++    assert result.output == "json,csv\n"
++
++
++def test_repeated_is_allowed_by_default() -> None:
++    @click.command()
++    @click.option("--format", multiple=True, type=click.Choice(["json", "csv"]))
++    def cli(format: tuple[str, ...]) -> None:
++        click.echo(",".join(format))
++
++    result = CliRunner().invoke(cli, ["--format", "json", "--format", "json"])
++    assert result.exit_code == 0
++    assert result.output == "json,json\n"
++
++
++def test_case_insensitive_duplicates_report_normalized() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        type=click.Choice(["json", "csv"], case_sensitive=False, unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        click.echo(",".join(format))
++
++    result = CliRunner().invoke(cli, ["--format", "json", "--format", "JSON"])
++    assert result.exit_code == 2
++    assert "'json' was given more than once." in result.output
++
++
++def test_variadic_argument_rejects_duplicates() -> None:
++    @click.command()
++    @click.argument("items", nargs=-1, type=click.Choice(["a", "b"], unique=True))
++    def cli(items: tuple[str, ...]) -> None:
++        click.echo(",".join(items))
++
++    runner = CliRunner()
++    result = runner.invoke(cli, ["a", "b", "a"])
++    assert result.exit_code == 2
++    assert "'a' was given more than once." in result.output
++
++    result = runner.invoke(cli, ["a", "b"])
++    assert result.exit_code == 0
++    assert result.output == "a,b\n"
++
++
++def test_fixed_nargs_rejects_duplicates() -> None:
++    @click.command()
++    @click.argument("pair", nargs=2, type=click.Choice(["a", "b"], unique=True))
++    def cli(pair: tuple[str, ...]) -> None:
++        click.echo(",".join(pair))
++
++    runner = CliRunner()
++    assert runner.invoke(cli, ["a", "a"]).exit_code == 2
++    result = runner.invoke(cli, ["a", "b"])
++    assert result.exit_code == 0
++    assert result.output == "a,b\n"
++
++
++def test_multiple_with_nargs_checks_across_groups() -> None:
++    @click.command()
++    @click.option(
++        "--pair",
++        type=click.Choice(["a", "b", "c", "d"], unique=True),
++        nargs=2,
++        multiple=True,
++    )
++    def cli(pair: tuple[tuple[str, str], ...]) -> None:
++        click.echo(repr(pair))
++
++    runner = CliRunner()
++    # "a" repeats across two different groups, so the flattened list is rejected.
++    result = runner.invoke(cli, ["--pair", "a", "b", "--pair", "a", "c"])
++    assert result.exit_code == 2
++    assert "'a' was given more than once." in result.output
++
++    result = runner.invoke(cli, ["--pair", "a", "b", "--pair", "c", "d"])
++    assert result.exit_code == 0
++
++
++def test_single_value_ignores_unique() -> None:
++    @click.command()
++    @click.option("--format", type=click.Choice(["json", "csv"], unique=True))
++    def cli(format: str) -> None:
++        click.echo(format)
++
++    result = CliRunner().invoke(cli, ["--format", "json"])
++    assert result.exit_code == 0
++    assert result.output == "json\n"
++
++
++def test_envvar_duplicates_rejected() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        envvar="FORMATS",
++        type=click.Choice(["json", "csv"], unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        click.echo(",".join(format))
++
++    result = CliRunner().invoke(cli, [], env={"FORMATS": "json json"})
++    assert result.exit_code == 2
++    assert "'json' was given more than once." in result.output
++
++
++def test_default_map_duplicates_rejected() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        type=click.Choice(["json", "csv"], unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        click.echo(",".join(format))
++
++    result = CliRunner().invoke(
++        cli, [], default_map={"format": ["csv", "csv"]}
++    )
++    assert result.exit_code == 2
++    assert "'csv' was given more than once." in result.output
++
++
++def test_default_duplicates_rejected() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        default=["json", "json"],
++        type=click.Choice(["json", "csv"], unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        click.echo(",".join(format))
++
++    result = CliRunner().invoke(cli, [])
++    assert result.exit_code == 2
++    assert "'json' was given more than once." in result.output
++
++
++def test_completion_excludes_given_repeated_option() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        type=click.Choice(["json", "csv", "xml"], unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        pass
++
++    assert _complete(cli, ["--format", "json", "--format"], "") == ["csv", "xml"]
++
++
++def test_completion_keeps_choices_without_unique() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        type=click.Choice(["json", "csv", "xml"]),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        pass
++
++    assert _complete(cli, ["--format", "json", "--format"], "") == [
++        "json",
++        "csv",
++        "xml",
++    ]
++
++
++def test_completion_excludes_given_variadic_argument() -> None:
++    @click.command()
++    @click.argument("items", nargs=-1, type=click.Choice(["json", "csv", "xml"], unique=True))
++    def cli(items: tuple[str, ...]) -> None:
++        pass
++
++    assert _complete(cli, ["json"], "") == ["csv", "xml"]
++
++
++def test_completion_case_insensitive() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        type=click.Choice(["json", "csv"], case_sensitive=False, unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        pass
++
++    assert _complete(cli, ["--format", "JSON", "--format"], "") == ["csv"]
++
++
++def test_completion_ignores_default_values() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        default=["json"],
++        type=click.Choice(["json", "csv"], unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        pass
++
++    assert _complete(cli, ["--format"], "") == ["json", "csv"]
++
++
++def test_completion_does_not_fail_on_duplicates() -> None:
++    @click.command()
++    @click.option(
++        "--format",
++        multiple=True,
++        type=click.Choice(["json", "csv", "xml"], unique=True),
++    )
++    def cli(format: tuple[str, ...]) -> None:
++        pass
++
++    assert _complete(cli, ["--format", "json", "--format", "json", "--format"], "") == [
++        "csv",
++        "xml",
++    ]

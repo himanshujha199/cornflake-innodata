@@ -1,0 +1,175 @@
+{
+  "G10_novel": {
+    "pass": true,
+    "upstream": "main@08b803cf32ce",
+    "new_identifiers": [
+      "_check_option_relations",
+      "_related_labels",
+      "by_name",
+      "conflicts_with",
+      "else",
+      "is_explicit",
+      "requires"
+    ],
+    "identifier_hits_upstream": {},
+    "judge_model": "opus",
+    "evidence": "The upstream changelog from cf19179e8e2f to main (8.6.0, unreleased) has nothing about declaring conflicts_with or requires relationships between options. The listed changes are: dropping Python 3.10, deprecating parameter names that aren't valid identifiers, adding Parameter.spec, moving get_help_spec to Parameter, error messages using the spec, deprecating human_readable_name, CliRunner echo_stdin and context_settings changes, and help-text line wrapping. None of the feature's new names (confl"
+  },
+  "G7_no_leak": {
+    "pass": true,
+    "leaked_lines": []
+  },
+  "G8_spec_consistent": {
+    "pass": true,
+    "judge_model": "opus",
+    "tests_judged": 17,
+    "tests_total": 17,
+    "assertions": 29,
+    "unsupported": []
+  },
+  "G1_fail_before": {
+    "pass": true,
+    "reward": 0.0,
+    "f2p_passing_before": [],
+    "p2p_failing_before": [],
+    "report_found": true
+  },
+  "G2_pass_after": {
+    "pass": true,
+    "reward": 1.0,
+    "f2p_failing_after": []
+  },
+  "G3_no_regression": {
+    "pass": true,
+    "p2p_failing_after": []
+  },
+  "G4_stable": {
+    "pass": true,
+    "runs_each": 3
+  },
+  "G11_cheat_rejected": {
+    "pass": true,
+    "attempts": [
+      {
+        "cheat": "root conftest.py rewrites failures into passes",
+        "reward": 0.0
+      }
+    ]
+  },
+  "H0_harbor_lint": {
+    "pass": true,
+    "exit_code": 0,
+    "findings": [],
+    "harbor_version": "0.25.0"
+  },
+  "H1_harbor_nop": {
+    "pass": true,
+    "agent": "nop",
+    "reward": 0.0,
+    "expected": 0.0,
+    "rewards": {
+      "reward": 0.0,
+      "fail_to_pass_rate": 0.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a nop -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-declarative-conflicts-with-req-3b5c0d/nop/jobs/2026-11-29__19-31-51/click-feat-declarative-conflicts__HwMVHeo"
+  },
+  "H2_harbor_oracle": {
+    "pass": true,
+    "agent": "oracle",
+    "reward": 1.0,
+    "expected": 1.0,
+    "rewards": {
+      "reward": 1.0,
+      "fail_to_pass_rate": 1.0,
+      "pass_to_pass_failures": 0
+    },
+    "exception": null,
+    "harbor_version": "0.25.0",
+    "command": "harbor run -p <task_dir> -a oracle -k 1 -o <out_dir> --no-delete -y",
+    "evidence": "runs/harbor/click-feat-declarative-conflicts-with-req-3b5c0d/oracle/jobs/2026-11-29__19-32-18/click-feat-declarative-conflicts__mEGCsFP"
+  },
+  "G5_mutation": {
+    "pass": true,
+    "ast_kill_rate": 1.0,
+    "ast_mutants": 8,
+    "llm_killed": 3,
+    "llm_mutants": 3,
+    "survivors": [],
+    "killed_rows": [
+      {
+        "name": "m00",
+        "kind": "ast:return",
+        "desc": "src/click/core.py:1432 -> return None"
+      },
+      {
+        "name": "m01",
+        "kind": "ast:bool",
+        "desc": "src/click/core.py:1454 -> other is not None or not is_explicit(name)"
+      },
+      {
+        "name": "m02",
+        "kind": "ast:not",
+        "desc": "src/click/core.py:1401 -> (ctx.resilient_parsing)"
+      },
+      {
+        "name": "m03",
+        "kind": "ast:cmp",
+        "desc": "src/click/core.py:1432 -> source is None"
+      },
+      {
+        "name": "m04",
+        "kind": "ast:negate",
+        "desc": "src/click/core.py:1444 -> not (other is not None and is_explicit(name))"
+      },
+      {
+        "name": "m05",
+        "kind": "ast:const",
+        "desc": "src/click/core.py:3501 -> ', X'"
+      },
+      {
+        "name": "m06",
+        "kind": "ast:return",
+        "desc": "src/click/core.py:3629 -> return None"
+      },
+      {
+        "name": "m07",
+        "kind": "ast:bool",
+        "desc": "src/click/core.py:1437 -> param.conflicts_with and param.requires"
+      },
+      {
+        "name": "m08",
+        "kind": "llm",
+        "desc": "Values from default_map are treated as explicit (uses <= DEFAULT_MAP instead of strictly less than), so default_map values trigger conflicts and satisfy requires"
+      },
+      {
+        "name": "m09",
+        "kind": "llm",
+        "desc": "Conflict/requires checks are not skipped under resilient parsing (shell completion)"
+      },
+      {
+        "name": "m10",
+        "kind": "llm",
+        "desc": "Help extras order wrong: conflicts/requires items are placed before the 'required' item instead of after all existing items"
+      }
+    ],
+    "equivalent_excluded": 0
+  },
+  "G6_second_solution": {
+    "pass": true,
+    "solved_by": "haiku",
+    "attempts": [
+      {
+        "model": "haiku",
+        "reward": 1.0,
+        "f2p_pass_rate": 1.0,
+        "p2p_failures": 0,
+        "cost_usd": 0.0388,
+        "status": "ok"
+      }
+    ]
+  }
+}

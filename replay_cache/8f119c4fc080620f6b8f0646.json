@@ -1,0 +1,95 @@
+{
+ "model": "opus",
+ "system": "You create realistic WRONG implementations to test the strength of a test suite.\nGiven a task spec and the correct solution, produce subtly incorrect variants a competent but careless\nengineer might write: off-by-one, a missed edge case from the spec, wrong default, wrong boundary,\nwrong ordering, wrong exception type. Each variant must violate the spec, still be valid Python, and\nlook plausible. Express each as search/replace edits on the solved code (\"search\" must be an exact,\nunique snippet of the solved file).",
+ "prompt": "## Task spec\n# Unique-value Choice for repeated options and variadic arguments\n\nSome CLIs accept a choice option several times, e.g. `--format json --format csv`, or a variadic positional argument of choices. Giving the same choice twice is usually a mistake. Users want click to reject it, and want shell completion to stop suggesting choices that were already given. This adds a `unique` flag to `click.Choice` for that.\n\n## Requirements\n- `click.Choice` (also `click.types.Choice`) accepts a new keyword parameter `unique: bool = False` after `case_sensitive`, stored as the `unique` attribute. With the default `False`, behaviour is unchanged: duplicates are accepted and completion suggests every choice.\n- When `unique=True` and the parameter takes several values (an option with `multiple=True`, or a parameter with `nargs=-1` or `nargs>1`), the converted values are checked for repeats after type conversion. Two values are the same if `Choice.normalize_choice` gives the same result for both, so `case_sensitive=False` and the context's `token_normalize_func` apply. For `multiple=True` together with `nargs>1`, the values from all groups are combined into one list before checking.\n- A repeated choice raises `click.BadParameter` with the message `{normalized!r} was given more than once.`, where `normalized` is the normalized form of the repeated value (e.g. `'json' was given more than once.`). In standalone mode, the usual output is `Error: Invalid value for '--format': 'json' was given more than once.` with exit code 2. With `case_sensitive=False`, `--format json --format JSON` reports `'json'`.\n- The duplicate check applies wherever the value came from: command line, environment variable (including space-separated envvar values for multiple options), `default_map`, or prompt.\n- When the parameter takes only one value (`nargs=1` and not `multiple`), `unique=True` has no effect on validation or completion.\n- Shell completion: for a `unique=True` Choice on a parameter that takes several values, the suggestions leave out every choice whose normalized form matches a value already parsed from earlier tokens (the partly parsed value in `ctx.params`). This works for repeated options (`--format json --format <TAB>`) and for variadic positional arguments (`cli json <TAB>`). Remaining choices keep their declared order. The duplicate check does not run while completion is parsing (resilient parsing), so completion never fails because of it.\n- `Choice.to_info_dict()` includes the key `unique` (value `True`) alongside `choices` and `case_sensitive` when `unique=True`. When `unique` is `False`, the info dict is unchanged from before (no `unique` key), so existing documentation tooling output stays the same.\n\n## Interface\n```python\nclick.Choice(choices, case_sensitive=True, unique=False)  # also click.types.Choice; attribute `unique: bool`; to_info_dict() gains 'unique': True when unique is enabled\n```\n\n## Examples\n- @click.option('--format', multiple=True, type=click.Choice(['json', 'csv'], unique=True))  -> `--format json --format json` fails with \"Invalid value for '--format': 'json' was given more than once.\"\n- Completion of `cli --format json --format ` with choices ['json', 'csv', 'xml'] and unique=True suggests ['csv', 'xml'].\n- click.Choice(['a'], unique=True).to_info_dict() -> {'choices': ('a',), 'case_sensitive': True, 'unique': True, 'param_type': 'Choice', 'name': 'choice'}\n- click.Choice(['a']).to_info_dict() -> {'choices': ('a',), 'case_sensitive': True, 'param_type': 'Choice', 'name': 'choice'}\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Correct solution (unified diff against the starting code)\n```diff\ndiff --git a/src/click/types.py b/src/click/types.py\n--- a/src/click/types.py\n+++ b/src/click/types.py\n@@ -332,6 +332,7 @@\n     class ChoiceInfoDict(ParamTypeInfoDict, t.Generic[_ValueT_co]):\n         choices: tuple[_ValueT_co, ...]\n         case_sensitive: bool\n+        unique: te.NotRequired[bool]\n else:\n \n     class ChoiceInfoDict(ParamTypeInfoDict):\n@@ -352,6 +353,13 @@\n \n     :param case_sensitive: Set to false to make choices case\n         insensitive. Defaults to true.\n+    :param unique: When used on a parameter accepting several values\n+        (``multiple=True`` or ``nargs`` other than 1), reject a choice\n+        given more than once and do not suggest already given choices\n+        during shell completion. Defaults to false.\n+\n+    .. versionchanged:: 8.6.0\n+        Added the ``unique`` parameter.\n \n     .. versionchanged:: 8.4.0\n         Now generic in the choice value type. Parameterize with the type of\n@@ -371,19 +379,79 @@\n \n     choices: tuple[_ValueT_co, ...]\n     case_sensitive: bool\n+    unique: bool\n \n     def __init__(\n-        self, choices: cabc.Iterable[_ValueT_co], case_sensitive: bool = True\n+        self,\n+        choices: cabc.Iterable[_ValueT_co],\n+        case_sensitive: bool = True,\n+        unique: bool = False,\n     ) -> None:\n         self.choices = tuple(choices)\n         self.case_sensitive = case_sensitive\n+        self.unique = unique\n \n     def to_info_dict(self) -> ChoiceInfoDict[_ValueT_co]:\n-        return {\n+        info: ChoiceInfoDict[_ValueT_co] = {\n             \"choices\": self.choices,\n             \"case_sensitive\": self.case_sensitive,\n             **super().to_info_dict(),\n         }\n+\n+        if self.unique:\n+            info[\"unique\"] = True\n+\n+        return info\n+\n+    def _unique_values(self, param: Parameter, value: t.Any) -> list[t.Any] | None:\n+        \"\"\"Return the individual converted choices held by ``value`` when\n+        uniqueness applies to ``param``, otherwise ``None``.\n+\n+        Uniqueness only applies if :attr:`unique` is set and the parameter\n+        accepts several values. Groups of ``multiple`` options with\n+        ``nargs > 1`` are flattened.\n+        \"\"\"\n+        if not self.unique or not (param.multiple or param.nargs != 1):\n+            return None\n+\n+        if not isinstance(value, (tuple, list)):\n+            return []\n+\n+        if param.multiple and param.nargs != 1:\n+            return [\n+                item\n+                for group in value\n+                if isinstance(group, (tuple, list))\n+                for item in group\n+            ]\n+\n+        return list(value)\n+\n+    def _check_unique(\n+        self, param: Parameter, value: t.Any, ctx: Context | None\n+    ) -> None:\n+        \"\"\"Fail if a choice was given more than once for a parameter\n+        accepting several values. Values are compared by their normalized\n+        form, see :meth:`normalize_choice`.\n+        \"\"\"\n+        values = self._unique_values(param, value)\n+\n+        if not values:\n+            return\n+\n+        seen: set[str] = set()\n+\n+        for item in values:\n+            normed = self.normalize_choice(item, ctx)\n+\n+            if normed in seen:\n+                self.fail(\n+                    _(\"{value!r} was given more than once.\").format(value=normed),\n+                    param=param,\n+                    ctx=ctx,\n+                )\n+\n+            seen.add(normed)\n \n     def _normalized_mapping(\n         self, ctx: Context | None = None\n@@ -505,7 +573,19 @@\n         \"\"\"\n         from click.shell_completion import CompletionItem\n \n-        str_choices = [self.normalize_choice(choice, ctx) for choice in self.choices]\n+        given: set[str] = set()\n+        already = self._unique_values(param, ctx.params.get(param.name))\n+\n+        if already:\n+            given = {self.normalize_choice(item, ctx) for item in already}\n+\n+        str_choices = [\n+            normed\n+            for normed in (\n+                self.normalize_choice(choice, ctx) for choice in self.choices\n+            )\n+            if normed not in given\n+        ]\n         if self.case_sensitive:\n             matched = (c for c in str_choices if c.startswith(incomplete))\n         else:\ndiff --git a/src/click/core.py b/src/click/core.py\n--- a/src/click/core.py\n+++ b/src/click/core.py\n@@ -2661,6 +2661,11 @@\n         else:\n             value = self.type_cast_value(ctx, value)\n \n+            # Per-item conversion cannot see sibling values, so a unique\n+            # Choice is validated here against the whole converted value.\n+            if isinstance(self.type, types.Choice) and not ctx.resilient_parsing:\n+                self.type._check_unique(self, value, ctx)\n+\n         if self.required and self.value_is_missing(value):\n             raise MissingParameter(ctx=ctx, param=self)\n \n\n```\n\nProduce 3 distinct wrong variants.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "mutants": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 3,
+    "items": {
+     "type": "object",
+     "properties": {
+      "bug": {
+       "type": "string",
+       "description": "which spec requirement it violates"
+      },
+      "edits": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         },
+         "search": {
+          "type": "string"
+         },
+         "replace": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path",
+         "search",
+         "replace"
+        ]
+       }
+      }
+     },
+     "required": [
+      "bug",
+      "edits"
+     ]
+    }
+   }
+  },
+  "required": [
+   "mutants"
+  ]
+ },
+ "salt": "mutants:click-feat-unique-value-choice-for-repeat-35e907",
+ "output": {
+  "mutants": [
+   {
+    "bug": "Error message must report the normalized form of the repeated value; this reports the raw value (e.g. 'JSON' instead of 'json' with case_sensitive=False)",
+    "edits": [
+     {
+      "path": "src/click/types.py",
+      "search": "_(\"{value!r} was given more than once.\").format(value=normed),",
+      "replace": "_(\"{value!r} was given more than once.\").format(value=item),"
+     }
+    ]
+   },
+   {
+    "bug": "Uniqueness should apply to any parameter taking several values (nargs=-1 or nargs>1), not only multiple=True options; variadic arguments are neither validated nor filtered in completion",
+    "edits": [
+     {
+      "path": "src/click/types.py",
+      "search": "if not self.unique or not (param.multiple or param.nargs != 1):",
+      "replace": "if not self.unique or not param.multiple:"
+     }
+    ]
+   },
+   {
+    "bug": "to_info_dict must not include the 'unique' key when unique is False",
+    "edits": [
+     {
+      "path": "src/click/types.py",
+      "search": "        if self.unique:\n            info[\"unique\"] = True\n",
+      "replace": "        info[\"unique\"] = self.unique\n"
+     }
+    ]
+   }
+  ]
+ },
+ "cost_usd": 0.0446991,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

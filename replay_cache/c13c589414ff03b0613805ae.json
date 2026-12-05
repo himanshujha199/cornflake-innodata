@@ -1,0 +1,353 @@
+{
+ "model": "opus",
+ "system": "You audit coding-task specifications against the hidden tests that will grade them.\nAssume you have NEVER seen this library: ignore anything you know about it. The engineer\ndoing the task knows only the instruction text plus the code already in the repo.\n\nFor EACH assert (or pytest.raises / expected exception) in the tests, decide:\n- supported: the instruction text states this behaviour (the value, format, exception type,\n  default, boundary rule, name...), or it follows by plain logic from stated rules.\n  Give the exact supporting text from the instruction in \"quote\", copied character for character\n  (a short contiguous excerpt is best).\n- unsupported: the engineer would have to guess or use outside knowledge of this library.\n  Put \"\" in quote and say what is missing.\nCalling, constructing or importing the function named in the Interface section is always supported.\nBe strict and literal.",
+ "prompt": "## Instruction\n# Add click.config_option decorator that loads a configuration file into Context.default_map\n\nNearly every Click project re-implements a `--config FILE` option that reads a JSON or TOML file and feeds its contents into `Context.default_map`. Many get the details wrong: ordering relative to other parameters, precedence against environment variables, subcommand sections, and completion. Click should ship a built-in `config_option` decorator that does this with correct precedence: command line > environment variable > configuration file (default map) > parameter default.\n\n## Requirements\n- `click.config_option(*param_decls, default=None, loader=None, **kwargs)` returns a decorator (like `click.option`) that adds an option to a command. When no `param_decls` are given, the option is named `--config`. Extra keyword arguments (e.g. `envvar`) are passed to `click.option`.\n- Defaults (overridable through kwargs): `is_eager=True`; `expose_value=False`, so the command callback does not receive the config value; type `click.Path(dir_okay=False)`, so the help shows the metavar `FILE` (e.g. `--config FILE`); and help text `Read default values from a configuration file.`. The `default` keyword is the option's default path. Its default is `None`, meaning no default file. The option's callback is always set internally and cannot be replaced.\n- When the option has a value (from the command line, from an environment variable, or from its default path), the file is read with `loader(path)`, where `path` is the option's value as a string. The loader must return a mapping. If `loader` is `None`, the format is chosen by file extension (case-insensitive): `.toml` is parsed with the standard library `tomllib` (file opened in binary mode) and `.json` with `json` (UTF-8). If the extension is anything else and no loader was given, a `click.BadParameter` is raised (usage error, exit code 2) with the message `Cannot determine how to load configuration file '<path>'. Use a '.toml' or '.json' file, or pass a 'loader'.`. When a custom `loader` is given, it is used for every extension.\n- The loaded mapping is merged into `ctx.default_map` of the command's context. If `default_map` is `None`, it becomes a dict copy of the loaded mapping. Otherwise the entries already in `default_map` take precedence over the file's entries; these include entries passed programmatically via `default_map=` to `main`, `invoke` or `make_context`. When both sides hold a mapping under the same key, the two mappings are merged recursively in the same way (existing entries win key by key). The merge happens while parsing the command that owns the option. As a result, a nested section such as `{\"sub\": {...}}` provides defaults for the subcommand `sub` through the usual default_map lookup by info name.\n- Because the option is eager, it is processed before non-eager parameters, whatever order the decorators are written in, so later parameters see the merged defaults. Precedence for other parameters remains COMMANDLINE > ENVIRONMENT > DEFAULT_MAP > DEFAULT. `ctx.get_parameter_source(name)` reports `ParameterSource.DEFAULT_MAP` for values that came from the configuration file. The same precedence applies to the config path itself: a path given on the command line is used instead of one from the option's envvar.\n- Missing files: if the path came from the command line or an environment variable and the file does not exist, a `click.BadParameter` is raised with the message `File '<path>' does not exist.` (exit code 2 in standalone mode). If the path came from the option's `default` and the file does not exist, it is silently ignored: nothing is loaded and the command runs normally.\n- Load errors: if the loader raises any exception, a `click.BadParameter` is raised with the message `Could not load configuration file '<path>': <exception message>`. If the loader returns something that is not a mapping (e.g. a JSON list), a `click.BadParameter` is raised with the message `Configuration file '<path>' must contain a mapping at the top level.`.\n- Resilient parsing, as used by shell completion (e.g. `make_context(..., resilient_parsing=True)`): the file is still loaded and merged so completion can see the defaults, but every error above is swallowed (missing file, unknown extension, parse error, non-mapping). Parsing then continues without raising and `default_map` is left unchanged.\n- `config_option` is exported from the top-level `click` package.\n\n## Interface\n```python\nclick.config_option(*param_decls: str, default: str | os.PathLike[str] | None = None, loader: Callable[[str], Mapping[str, Any]] | None = None, **kwargs: Any) -> Callable[[FC], FC]  (also importable as click.decorators.config_option)\n```\n\n## Examples\n- @click.command()\n@click.config_option()\n@click.option('--name', default='world')\ndef cli(name):\n    click.echo(name)\n# config.json: {\"name\": \"from-file\"}\n# `cli --config config.json` prints 'from-file'; `cli --config config.json --name x` prints 'x'\n- @click.group()\n@click.config_option(envvar='APP_CONFIG', default='~/.app.toml')\ndef cli(): ...\n# [sub] table in the TOML file provides defaults for subcommand `sub`\n- @click.config_option(loader=lambda p: configparser_to_dict(p))  # any extension\n\n## Constraints\n- Work in `/repo`. Add the feature to the existing source code; existing behaviour must not change.\n- Do not edit or delete existing tests (you may add your own).\n- The existing test suite can be run with `python -m pytest`.\n\n\n## Hidden tests\n```python\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_commandline_beats_config\ndef test_commandline_beats_config(runner, tmp_path):\n    cfg = write_json(tmp_path / \"c.json\", {\"name\": \"file\"})\n    result = runner.invoke(make_cli(), [\"--config\", cfg, \"--name\", \"cli\"])\n    assert result.output == \"cli|COMMANDLINE\\n\"\n    result = runner.invoke(make_cli(), [\"--name\", \"cli\", \"--config\", cfg])\n    assert result.output == \"cli|COMMANDLINE\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_custom_loader\ndef test_custom_loader(runner, tmp_path):\n    p = tmp_path / \"c.ini\"\n    p.write_text(\"name=custom\", encoding=\"utf-8\")\n    seen = []\n\n    def loader(path):\n        seen.append(path)\n        with open(path, encoding=\"utf-8\") as f:\n            key, _, value = f.read().partition(\"=\")\n        return {key: value}\n\n    @click.command()\n    @click.config_option(loader=loader)\n    @click.option(\"--name\")\n    def cli(name):\n        click.echo(name)\n\n    result = runner.invoke(cli, [\"--config\", str(p)])\n    assert result.output == \"custom\\n\"\n    assert seen == [str(p)]\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_default_path_loaded_and_missing_default_ignored\ndef test_default_path_loaded_and_missing_default_ignored(runner, tmp_path):\n    cfg = write_json(tmp_path / \"d.json\", {\"name\": \"deffile\"})\n\n    @click.command()\n    @click.config_option(default=cfg)\n    @click.option(\"--name\", default=\"plain\")\n    def cli(name):\n        click.echo(name)\n\n    assert runner.invoke(cli, []).output == \"deffile\\n\"\n\n    @click.command()\n    @click.config_option(default=str(tmp_path / \"missing.json\"))\n    @click.option(\"--name\", default=\"plain\")\n    def cli2(name):\n        click.echo(name)\n\n    result = runner.invoke(cli2, [])\n    assert result.exit_code == 0\n    assert result.output == \"plain\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_envvar_beats_config\ndef test_envvar_beats_config(runner, tmp_path):\n    cfg = write_json(tmp_path / \"c.json\", {\"name\": \"file\"})\n    result = runner.invoke(make_cli(), [\"--config\", cfg], env={\"TF_NAME\": \"env\"})\n    assert result.output == \"env|ENVIRONMENT\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_envvar_config_path_and_commandline_override\ndef test_envvar_config_path_and_commandline_override(runner, tmp_path):\n    @click.command()\n    @click.config_option(envvar=\"TF_CONFIG\")\n    @click.option(\"--name\")\n    def cli(name):\n        click.echo(name)\n\n    env_cfg = write_json(tmp_path / \"env.json\", {\"name\": \"envfile\"})\n    cli_cfg = write_json(tmp_path / \"cli.json\", {\"name\": \"clifile\"})\n    result = runner.invoke(cli, [], env={\"TF_CONFIG\": env_cfg})\n    assert result.output == \"envfile\\n\"\n    result = runner.invoke(cli, [\"--config\", cli_cfg], env={\"TF_CONFIG\": env_cfg})\n    assert result.output == \"clifile\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_json_config_loaded_with_source\ndef test_json_config_loaded_with_source(runner, tmp_path):\n    cfg = write_json(tmp_path / \"c.json\", {\"name\": \"file\"})\n    result = runner.invoke(make_cli(), [\"--config\", cfg])\n    assert result.exit_code == 0, result.output\n    assert result.output == \"file|DEFAULT_MAP\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_missing_envvar_file_errors\ndef test_missing_envvar_file_errors(runner, tmp_path):\n    @click.command()\n    @click.config_option(envvar=\"TF_CONFIG\")\n    def cli():\n        click.echo(\"ran\")\n\n    missing = str(tmp_path / \"nope.json\")\n    result = runner.invoke(cli, [], env={\"TF_CONFIG\": missing})\n    assert result.exit_code == 2\n    assert \"does not exist\" in result.output\n    assert \"ran\" not in result.output\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_missing_explicit_file\ndef test_missing_explicit_file(runner, tmp_path):\n    result = runner.invoke(make_cli(), [\"--config\", str(tmp_path / \"gone.json\")])\n    assert result.exit_code == 2\n    assert \"gone.json\" in result.output\n    assert \"does not exist\" in result.output\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_nested_sections_feed_subcommands\ndef test_nested_sections_feed_subcommands(runner, tmp_path):\n    @click.group()\n    @click.config_option()\n    def cli():\n        pass\n\n    @cli.command()\n    @click.option(\"--x\")\n    @click.option(\"--y\")\n    @click.pass_context\n    def sub(ctx, x, y):\n        click.echo(f\"{x} {y} {ctx.get_parameter_source('x').name}\")\n\n    cfg = write_json(tmp_path / \"c.json\", {\"sub\": {\"x\": \"cx\", \"y\": \"cy\"}})\n    result = runner.invoke(\n        cli, [\"--config\", cfg, \"sub\"], default_map={\"sub\": {\"y\": \"py\"}}\n    )\n    assert result.exit_code == 0, result.output\n    assert result.output == \"cx py DEFAULT_MAP\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_no_config_uses_default\ndef test_no_config_uses_default(runner):\n    result = runner.invoke(make_cli(), [])\n    assert result.exit_code == 0\n    assert result.output == \"default|DEFAULT\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_non_mapping_top_level\ndef test_non_mapping_top_level(runner, tmp_path):\n    cfg = write_json(tmp_path / \"list.json\", [1, 2])\n    result = runner.invoke(make_cli(), [\"--config\", cfg])\n    assert result.exit_code == 2\n    assert \"must contain a mapping at the top level\" in result.output\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_not_exposed_and_help\ndef test_not_exposed_and_help(runner):\n    @click.command()\n    @click.config_option()\n    def cli(**kwargs):\n        click.echo(repr(kwargs))\n\n    result = runner.invoke(cli, [])\n    assert result.output == \"{}\\n\"\n    result = runner.invoke(cli, [\"--help\"])\n    assert \"--config FILE\" in result.output\n    assert \"Read default values from a configuration file.\" in result.output\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_parse_error_message\ndef test_parse_error_message(runner, tmp_path):\n    p = tmp_path / \"bad.json\"\n    p.write_text(\"{not json\", encoding=\"utf-8\")\n    result = runner.invoke(make_cli(), [\"--config\", str(p)])\n    assert result.exit_code == 2\n    assert \"Could not load configuration file\" in result.output\n    assert \"bad.json\" in result.output\n\n    def loader(path):\n        raise ValueError(\"boom happened\")\n\n    @click.command()\n    @click.config_option(loader=loader)\n    def cli():\n        pass\n\n    result = runner.invoke(cli, [\"--config\", str(p)])\n    assert result.exit_code == 2\n    assert \"boom happened\" in result.output\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_programmatic_default_map_takes_precedence\ndef test_programmatic_default_map_takes_precedence(runner, tmp_path):\n    @click.command()\n    @click.config_option()\n    @click.option(\"--a\")\n    @click.option(\"--b\")\n    def cli(a, b):\n        click.echo(f\"{a} {b}\")\n\n    cfg = write_json(tmp_path / \"c.json\", {\"a\": \"file\", \"b\": \"file\"})\n    result = runner.invoke(cli, [\"--config\", cfg], default_map={\"a\": \"prog\"})\n    assert result.output == \"prog file\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_resilient_parsing_loads_and_swallows_errors\ndef test_resilient_parsing_loads_and_swallows_errors(tmp_path):\n    cli = make_cli()\n    cfg = write_json(tmp_path / \"c.json\", {\"name\": \"file\"})\n    ctx = cli.make_context(\"cli\", [\"--config\", cfg], resilient_parsing=True)\n    assert ctx.default_map == {\"name\": \"file\"}\n\n    ctx = cli.make_context(\n        \"cli\", [\"--config\", str(tmp_path / \"missing.json\")], resilient_parsing=True\n    )\n    assert ctx.default_map is None\n\n    bad = tmp_path / \"bad.json\"\n    bad.write_text(\"{oops\", encoding=\"utf-8\")\n    ctx = cli.make_context(\"cli\", [\"--config\", str(bad)], resilient_parsing=True)\n    assert ctx.default_map is None\n\n    with pytest.raises(click.BadParameter):\n        cli.make_context(\"cli\", [\"--config\", str(bad)])\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_toml_config\ndef test_toml_config(runner, tmp_path):\n    pytest.importorskip(\"tomllib\")\n    p = tmp_path / \"c.TOML\"\n    p.write_text('name = \"toml\"\\n', encoding=\"utf-8\")\n    result = runner.invoke(make_cli(), [\"--config\", str(p)])\n    assert result.exit_code == 0, result.output\n    assert result.output == \"toml|DEFAULT_MAP\\n\"\n\n\n# tests/test_tf_config-option-decorator-that-loads-a-fil.py::test_unknown_extension_without_loader\ndef test_unknown_extension_without_loader(runner, tmp_path):\n    p = tmp_path / \"c.ini\"\n    p.write_text(\"name=x\", encoding=\"utf-8\")\n    result = runner.invoke(make_cli(), [\"--config\", str(p)])\n    assert result.exit_code == 2\n    assert \"Cannot determine how to load configuration file\" in result.output\n    assert \"c.ini\" in result.output\n\n```\n\nAudit every assertion above.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "assertions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "test": {
+       "type": "string"
+      },
+      "assertion": {
+       "type": "string",
+       "description": "the assert / raises line, abbreviated"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "supported",
+        "unsupported"
+       ]
+      },
+      "quote": {
+       "type": "string"
+      },
+      "missing": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "test",
+      "assertion",
+      "verdict",
+      "quote",
+      "missing"
+     ]
+    }
+   }
+  },
+  "required": [
+   "assertions"
+  ]
+ },
+ "salt": "v2:",
+ "output": {
+  "assertions": [
+   {
+    "test": "test_commandline_beats_config",
+    "assertion": "result.output == \"cli|COMMANDLINE\\n\" (config first)",
+    "verdict": "supported",
+    "quote": "Precedence for other parameters remains COMMANDLINE > ENVIRONMENT > DEFAULT_MAP > DEFAULT.",
+    "missing": ""
+   },
+   {
+    "test": "test_commandline_beats_config",
+    "assertion": "result.output == \"cli|COMMANDLINE\\n\" (name first)",
+    "verdict": "supported",
+    "quote": "it is processed before non-eager parameters, whatever order the decorators are written in",
+    "missing": ""
+   },
+   {
+    "test": "test_custom_loader",
+    "assertion": "result.output == \"custom\\n\"",
+    "verdict": "supported",
+    "quote": "When a custom `loader` is given, it is used for every extension.",
+    "missing": ""
+   },
+   {
+    "test": "test_custom_loader",
+    "assertion": "seen == [str(p)]",
+    "verdict": "supported",
+    "quote": "the file is read with `loader(path)`, where `path` is the option's value as a string",
+    "missing": ""
+   },
+   {
+    "test": "test_default_path_loaded_and_missing_default_ignored",
+    "assertion": "runner.invoke(cli, []).output == \"deffile\\n\"",
+    "verdict": "supported",
+    "quote": "When the option has a value (from the command line, from an environment variable, or from its default path)",
+    "missing": ""
+   },
+   {
+    "test": "test_default_path_loaded_and_missing_default_ignored",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "If the path came from the option's `default` and the file does not exist, it is silently ignored",
+    "missing": ""
+   },
+   {
+    "test": "test_default_path_loaded_and_missing_default_ignored",
+    "assertion": "result.output == \"plain\\n\"",
+    "verdict": "supported",
+    "quote": "nothing is loaded and the command runs normally",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_beats_config",
+    "assertion": "result.output == \"env|ENVIRONMENT\\n\"",
+    "verdict": "supported",
+    "quote": "command line > environment variable > configuration file (default map) > parameter default",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_config_path_and_commandline_override",
+    "assertion": "result.output == \"envfile\\n\"",
+    "verdict": "supported",
+    "quote": "When the option has a value (from the command line, from an environment variable",
+    "missing": ""
+   },
+   {
+    "test": "test_envvar_config_path_and_commandline_override",
+    "assertion": "result.output == \"clifile\\n\"",
+    "verdict": "supported",
+    "quote": "a path given on the command line is used instead of one from the option's envvar",
+    "missing": ""
+   },
+   {
+    "test": "test_json_config_loaded_with_source",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "`.json` with `json` (UTF-8)",
+    "missing": ""
+   },
+   {
+    "test": "test_json_config_loaded_with_source",
+    "assertion": "result.output == \"file|DEFAULT_MAP\\n\"",
+    "verdict": "supported",
+    "quote": "`ctx.get_parameter_source(name)` reports `ParameterSource.DEFAULT_MAP` for values that came from the configuration file",
+    "missing": ""
+   },
+   {
+    "test": "test_missing_envvar_file_errors",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "(exit code 2 in standalone mode)",
+    "missing": ""
+   },
+   {
+    "test": "test_missing_envvar_file_errors",
+    "assertion": "\"does not exist\" in result.output",
+    "verdict": "supported",
+    "quote": "`File '<path>' does not exist.`",
+    "missing": ""
+   },
+   {
+    "test": "test_missing_envvar_file_errors",
+    "assertion": "\"ran\" not in result.output",
+    "verdict": "supported",
+    "quote": "if the path came from the command line or an environment variable and the file does not exist, a `click.BadParameter` is raised",
+    "missing": ""
+   },
+   {
+    "test": "test_missing_explicit_file",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "(exit code 2 in standalone mode)",
+    "missing": ""
+   },
+   {
+    "test": "test_missing_explicit_file",
+    "assertion": "\"gone.json\" in result.output",
+    "verdict": "supported",
+    "quote": "`File '<path>' does not exist.`",
+    "missing": ""
+   },
+   {
+    "test": "test_missing_explicit_file",
+    "assertion": "\"does not exist\" in result.output",
+    "verdict": "supported",
+    "quote": "`File '<path>' does not exist.`",
+    "missing": ""
+   },
+   {
+    "test": "test_nested_sections_feed_subcommands",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "a nested section such as `{\"sub\": {...}}` provides defaults for the subcommand `sub`",
+    "missing": ""
+   },
+   {
+    "test": "test_nested_sections_feed_subcommands",
+    "assertion": "result.output == \"cx py DEFAULT_MAP\\n\"",
+    "verdict": "supported",
+    "quote": "When both sides hold a mapping under the same key, the two mappings are merged recursively in the same way (existing entries win key by key).",
+    "missing": ""
+   },
+   {
+    "test": "test_no_config_uses_default",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "Its default is `None`, meaning no default file.",
+    "missing": ""
+   },
+   {
+    "test": "test_no_config_uses_default",
+    "assertion": "result.output == \"default|DEFAULT\\n\"",
+    "verdict": "supported",
+    "quote": "COMMANDLINE > ENVIRONMENT > DEFAULT_MAP > DEFAULT",
+    "missing": ""
+   },
+   {
+    "test": "test_non_mapping_top_level",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "a `click.BadParameter` is raised (usage error, exit code 2)",
+    "missing": ""
+   },
+   {
+    "test": "test_non_mapping_top_level",
+    "assertion": "\"must contain a mapping at the top level\" in result.output",
+    "verdict": "supported",
+    "quote": "`Configuration file '<path>' must contain a mapping at the top level.`",
+    "missing": ""
+   },
+   {
+    "test": "test_not_exposed_and_help",
+    "assertion": "result.output == \"{}\\n\"",
+    "verdict": "supported",
+    "quote": "`expose_value=False`, so the command callback does not receive the config value",
+    "missing": ""
+   },
+   {
+    "test": "test_not_exposed_and_help",
+    "assertion": "\"--config FILE\" in result.output",
+    "verdict": "supported",
+    "quote": "so the help shows the metavar `FILE` (e.g. `--config FILE`)",
+    "missing": ""
+   },
+   {
+    "test": "test_not_exposed_and_help",
+    "assertion": "\"Read default values from a configuration file.\" in result.output",
+    "verdict": "supported",
+    "quote": "help text `Read default values from a configuration file.`",
+    "missing": ""
+   },
+   {
+    "test": "test_parse_error_message",
+    "assertion": "result.exit_code == 2 (bad json)",
+    "verdict": "supported",
+    "quote": "if the loader raises any exception, a `click.BadParameter` is raised",
+    "missing": ""
+   },
+   {
+    "test": "test_parse_error_message",
+    "assertion": "\"Could not load configuration file\" in result.output",
+    "verdict": "supported",
+    "quote": "`Could not load configuration file '<path>': <exception message>`",
+    "missing": ""
+   },
+   {
+    "test": "test_parse_error_message",
+    "assertion": "\"bad.json\" in result.output",
+    "verdict": "supported",
+    "quote": "`Could not load configuration file '<path>': <exception message>`",
+    "missing": ""
+   },
+   {
+    "test": "test_parse_error_message",
+    "assertion": "result.exit_code == 2 (custom loader)",
+    "verdict": "supported",
+    "quote": "if the loader raises any exception, a `click.BadParameter` is raised",
+    "missing": ""
+   },
+   {
+    "test": "test_parse_error_message",
+    "assertion": "\"boom happened\" in result.output",
+    "verdict": "supported",
+    "quote": "`Could not load configuration file '<path>': <exception message>`",
+    "missing": ""
+   },
+   {
+    "test": "test_programmatic_default_map_takes_precedence",
+    "assertion": "result.output == \"prog file\\n\"",
+    "verdict": "supported",
+    "quote": "the entries already in `default_map` take precedence over the file's entries; these include entries passed programmatically via `default_map=` to `main`, `invoke` or `make_context`",
+    "missing": ""
+   },
+   {
+    "test": "test_resilient_parsing_loads_and_swallows_errors",
+    "assertion": "ctx.default_map == {\"name\": \"file\"}",
+    "verdict": "supported",
+    "quote": "the file is still loaded and merged so completion can see the defaults",
+    "missing": ""
+   },
+   {
+    "test": "test_resilient_parsing_loads_and_swallows_errors",
+    "assertion": "ctx.default_map is None (missing)",
+    "verdict": "supported",
+    "quote": "Parsing then continues without raising and `default_map` is left unchanged.",
+    "missing": ""
+   },
+   {
+    "test": "test_resilient_parsing_loads_and_swallows_errors",
+    "assertion": "ctx.default_map is None (bad)",
+    "verdict": "supported",
+    "quote": "every error above is swallowed (missing file, unknown extension, parse error, non-mapping)",
+    "missing": ""
+   },
+   {
+    "test": "test_resilient_parsing_loads_and_swallows_errors",
+    "assertion": "pytest.raises(click.BadParameter)",
+    "verdict": "supported",
+    "quote": "if the loader raises any exception, a `click.BadParameter` is raised",
+    "missing": ""
+   },
+   {
+    "test": "test_toml_config",
+    "assertion": "result.exit_code == 0",
+    "verdict": "supported",
+    "quote": "the format is chosen by file extension (case-insensitive): `.toml` is parsed with the standard library `tomllib`",
+    "missing": ""
+   },
+   {
+    "test": "test_toml_config",
+    "assertion": "result.output == \"toml|DEFAULT_MAP\\n\"",
+    "verdict": "supported",
+    "quote": "`ctx.get_parameter_source(name)` reports `ParameterSource.DEFAULT_MAP` for values that came from the configuration file",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_extension_without_loader",
+    "assertion": "result.exit_code == 2",
+    "verdict": "supported",
+    "quote": "a `click.BadParameter` is raised (usage error, exit code 2)",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_extension_without_loader",
+    "assertion": "\"Cannot determine how to load configuration file\" in result.output",
+    "verdict": "supported",
+    "quote": "`Cannot determine how to load configuration file '<path>'. Use a '.toml' or '.json' file, or pass a 'loader'.`",
+    "missing": ""
+   },
+   {
+    "test": "test_unknown_extension_without_loader",
+    "assertion": "\"c.ini\" in result.output",
+    "verdict": "supported",
+    "quote": "`Cannot determine how to load configuration file '<path>'.",
+    "missing": ""
+   }
+  ]
+ },
+ "cost_usd": 0.1358534,
+ "models_used": [
+  "claude-haiku-5-5",
+  "claude-opus-5-5"
+ ],
+ "backend": "claude-cli"
+}

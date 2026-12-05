@@ -1,0 +1,4 @@
+- `fail_to_pass.json`: new feature tests (fail on the base commit, pass with the feature)
+- `pass_to_pass.json`: existing regression tests (pass before and after)
+- `suite/`: the full test tree restored before grading; new feature tests: `suite/tests/test_tf_polymorphic-nested-field-selected-by-a-d.py`, `suite/tests/test_tf_strength_at_polymorphic_nested_field_selec_ec2721.py`
+- `test.sh` runs pytest and `evaluate.py` writes /logs/verifier/reward.txt and reward.json

@@ -1,0 +1,313 @@
+{
+  "chosen": [
+    9,
+    13,
+    10,
+    12,
+    2
+  ],
+  "distinctness": {
+    "pass": true,
+    "pairs": [
+      {
+        "a": 0,
+        "b": 1,
+        "substantively_different": true,
+        "reason": "Simulating a TTY in the test runner (isatty, progressbar, pager, clear and pause) has nothing in common with loading a config file into default_map."
+      },
+      {
+        "a": 0,
+        "b": 2,
+        "substantively_different": true,
+        "reason": "Simulating a TTY in the test runner is unrelated to rejecting repeated Choice values and filtering their completions."
+      },
+      {
+        "a": 0,
+        "b": 3,
+        "substantively_different": true,
+        "reason": "Simulating a TTY in the test runner is unrelated to checking default_map keys against parameter and subcommand names."
+      },
+      {
+        "a": 0,
+        "b": 4,
+        "substantively_different": true,
+        "reason": "Simulating a TTY in the test runner is unrelated to conflicts_with/requires rules between options."
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "substantively_different": true,
+        "reason": "Reading a config file into default_map is a different mechanism from enforcing unique Choice values with filtered completion."
+      },
+      {
+        "a": 1,
+        "b": 3,
+        "substantively_different": true,
+        "reason": "Both involve default_map, but 1 fills it from a file (loaders, precedence, parameter source) while 3 checks its keys for typos and raises errors with suggestions. One produces data and the other validates it."
+      },
+      {
+        "a": 1,
+        "b": 4,
+        "substantively_different": true,
+        "reason": "Loading config into default_map is different from conflict and requirement checks between options. The only overlap is that 4 ignores values that came from default_map."
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "substantively_different": true,
+        "reason": "Checking for duplicate values inside one parameter (plus completion filtering) is a different rule from checking default_map keys against the command's structure."
+      },
+      {
+        "a": 2,
+        "b": 4,
+        "substantively_different": true,
+        "reason": "Both add validation, but 2 checks duplicate values within a single parameter's type, while 4 checks relationships between different options based on where each value came from, and adds help text."
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "substantively_different": true,
+        "reason": "Checking default_map keys at the context level is a different thing from conflicts and requirements between options based on how each value was set."
+      }
+    ],
+    "not_distinct": []
+  },
+  "plan_log": [
+    {
+      "round": 0,
+      "chosen": [
+        9,
+        13,
+        10,
+        12,
+        2
+      ],
+      "not_distinct": []
+    }
+  ],
+  "candidates": [
+    {
+      "title": "Command aliases for group subcommands",
+      "user_story": "As a CLI author I want `mytool ls` to work as a short alias of `mytool list` without registering a duplicate hidden command, so help stays clean and completion knows about both names.",
+      "behaviour": "`Group.add_command(cmd, name=None, aliases=())` and `@group.command(aliases=[...])` / `@group.group(aliases=[...])` register extra names. Rules: (1) `get_command(ctx, alias)` returns the aliased command, and `ctx.info_name`/`invoked_subcommand` is the canonical name, not the alias. (2) `list_commands` returns only canonical names, so the Commands help section shows one row per command, rendered as `list (ls, l)`. (3) Shell completion suggests aliases that match the incomplete prefix, with the same help string as the canonical command. Hidden commands' aliases are also hidden. (4) Registering an alias that clashes with an existing command name or alias raises ValueError at registration time. (5) A NoSuchCommand 'Did you mean' suggestion considers aliases too. (6) An alias works with token_normalize_func the same way a name does, and works in chain mode. (7) `to_info_dict` includes an `aliases` list per command.",
+      "subsystem": "commands & group dispatch",
+      "kind": "new capability",
+      "modules": [
+        "src/click/core.py",
+        "src/click/decorators.py"
+      ],
+      "public_interface": "Group.add_command(cmd, name=None, aliases=()); @group.command(..., aliases=[...]); Group.get_aliases(cmd_name) -> list[str]",
+      "why_nontrivial": "It touches resolution, help formatting, completion, error suggestions, info dicts and chain mode. Canonical-name reporting and clash detection need a separate alias map that stays consistent with the commands mapping.",
+      "difficulty": 3,
+      "id": 0
+    },
+    {
+      "title": "Unambiguous prefix matching for subcommands",
+      "user_story": "Users of large CLIs want to type `tool sta` for `tool status`, as git-style tools allow, while getting a clear error when the prefix is ambiguous.",
+      "behaviour": "`Group(allow_abbreviations=True)` (inherited by subgroups created via `group_class=type`). Rules: (1) An exact match always wins over prefixes. (2) If there's no exact match and exactly one visible command name starts with the token (after token_normalize_func), it resolves to that command and `ctx.invoked_subcommand` is the full name. (3) If several commands match, raise a UsageError: \"Ambiguous command 'st'. Could be: start, status.\" (sorted), with exit code 2. (4) Hidden commands only match exactly, never by prefix. (5) Tokens that look like options keep their current behaviour (re-parsed for --help). (6) Works in chain mode for each step. (7) Off by default; shell completion behaviour is unchanged.",
+      "subsystem": "commands & group dispatch",
+      "kind": "opt-in change to existing behaviour",
+      "modules": [
+        "src/click/core.py",
+        "src/click/exceptions.py"
+      ],
+      "public_interface": "Group(allow_abbreviations: bool = False); new exception subclass AmbiguousCommand(UsageError) with `matches` attribute",
+      "why_nontrivial": "It interacts with list_commands of dynamic groups and CommandCollection sources, hidden commands, normalization and chain-mode resolution. It also needs a new error type that renders usage and hint correctly.",
+      "difficulty": 3,
+      "id": 1
+    },
+    {
+      "title": "Declarative conflicts_with / requires between options",
+      "user_story": "I keep writing callbacks to reject `--json` together with `--table`, or `--password` without `--user`. I want to declare these relationships on the option.",
+      "behaviour": "`Option(conflicts_with=[names], requires=[names])` using parameter names. Rules: (1) After all params are processed, for every option whose value source is COMMANDLINE, ENVIRONMENT or PROMPT (i.e. source < DEFAULT_MAP), any named conflicting param that is also explicitly set raises a UsageError: \"Option '--json' cannot be used with '--table'.\" It uses get_error_hint for both, so envvar hints appear when show_envvar is set. (2) For `requires`, a missing or default-sourced required param raises \"Option '--password' requires '--user'.\" (3) Values coming from default or default_map never trigger either rule. (4) Unknown names raise a ValueError when the command's params are first collected (get_params under __debug__). (5) Help text appends `[conflicts with --table]` / `[requires --user]` to the extra bracket. (6) Resilient parsing (completion) skips the checks.",
+      "subsystem": "parameter parsing (options/arguments)",
+      "kind": "new rule or validation",
+      "modules": [
+        "src/click/core.py",
+        "src/click/types.py"
+      ],
+      "public_interface": "Option(conflicts_with: Sequence[str] = (), requires: Sequence[str] = ())",
+      "why_nontrivial": "It relies on ParameterSource ordering, has to run after the whole parse (including eager params and prompts), feeds help extras and OptionHelpExtra, and must respect resilient parsing.",
+      "difficulty": 3,
+      "id": 2
+    },
+    {
+      "title": "Deprecated alternative spellings for an option",
+      "user_story": "We renamed `--out-dir` to `--output`. Old scripts must keep working, but users should see a warning and the old name should vanish from help and completion.",
+      "behaviour": "`Option('--output', deprecated_opts={'--out-dir': 'Use --output.'})` (also accepts a list, which uses a generic message). Rules: (1) The parser accepts the deprecated spellings exactly like primary opts, including `--out-dir=x` and short clusters for one-char names. (2) Using one writes \"DeprecationWarning: The option '--out-dir' is deprecated. Use --output.\" to stderr in red, once per occurrence. (3) Deprecated spellings never appear in the help record, usage or shell completion. (4) Error hints mention the primary opt. (5) A clash with another option's opts emits the existing duplicate-option warning. (6) Unlike `deprecated=True`, the option itself is not deprecated, so `required`/`prompt` remain allowed. (7) to_info_dict exposes `deprecated_opts`.",
+      "subsystem": "decorators & declaration API",
+      "kind": "new capability",
+      "modules": [
+        "src/click/core.py",
+        "src/click/parser.py",
+        "src/click/shell_completion.py"
+      ],
+      "public_interface": "Option(..., deprecated_opts: Sequence[str] | Mapping[str, str] | None = None)",
+      "why_nontrivial": "The parser has to record which spelling matched so core can warn. It also has to stay out of help, completion and duplicate detection, while keeping normalization and short-option clustering working.",
+      "difficulty": 3,
+      "id": 3
+    },
+    {
+      "title": "ByteSize parameter type",
+      "user_story": "Tools taking cache or upload limits want users to write `--max-size 1.5GiB` or `500k` and receive an int number of bytes, with range validation.",
+      "behaviour": "`click.ByteSize(min=None, max=None, binary_default=False)` converts to int bytes. Rules: (1) Accepts an integer or decimal number plus optional unit B, K/KB, M/MB, G/GB, T/TB (decimal powers of 1000) or KiB/MiB/GiB/TiB (powers of 1024), case-insensitive, optional whitespace. With binary_default=True, the bare K/M/G are 1024-based. (2) Ints pass through unchanged. Fractional results are rounded down. A negative value fails. (3) Invalid input fails with \"'12XB' is not a valid size. Use a number with an optional unit like 10MB or 2GiB.\" (4) min/max are checked after conversion, and the error and help range show humanized bounds (e.g. `1KiB<=x<=1GiB`) in the option's help extra like IntRange does. (5) Works for envvar, default_map strings and prompts. (6) Metavar is SIZE. to_info_dict includes min/max/binary_default.",
+      "subsystem": "parameter types & value conversion",
+      "kind": "new capability",
+      "modules": [
+        "src/click/types.py",
+        "src/click/core.py",
+        "src/click/__init__.py"
+      ],
+      "public_interface": "click.ByteSize(min: int | None = None, max: int | None = None, binary_default: bool = False)",
+      "why_nontrivial": "It needs careful unit parsing, humanized range description wired into Option.get_help_extra (currently only _NumberRangeBase), and correct behaviour across defaults, envvars and prompts.",
+      "difficulty": 2,
+      "id": 4
+    },
+    {
+      "title": "Delimited list type for single-token multi-values",
+      "user_story": "Users want `--tags a,b,c` to produce a tuple of converted values, with the item type validated, the same splitting from env vars, and completion of the current item.",
+      "behaviour": "`click.Delimited(item_type=STRING, sep=',', strip=True, allow_empty=False)`. Rules: (1) A string value is split on sep, items are stripped if strip=True, and each item is converted with item_type, giving a tuple. An existing list or tuple has its items converted directly. (2) Empty items (e.g. 'a,,b' or a trailing comma) fail with a message naming the position unless allow_empty. (3) Item conversion errors are re-raised as BadParameter prefixed with \"item 2: \". (4) Combined with multiple=True the result is a tuple of tuples. With multiple=True the envvar value is split on the item separator rather than whitespace, i.e. split_envvar_value returns [rv]. (5) The metavar is `INTEGER[,INTEGER...]`. (6) Shell completion delegates only the text after the last separator to item_type.shell_complete and re-prefixes the earlier items onto each CompletionItem value. (7) A tuple default shows in help joined by sep.",
+      "subsystem": "parameter types & value conversion",
+      "kind": "new interaction between existing components",
+      "modules": [
+        "src/click/types.py",
+        "src/click/core.py"
+      ],
+      "public_interface": "click.Delimited(item_type=STRING, sep=',', strip=True, allow_empty=False)",
+      "why_nontrivial": "It must coexist with multiple/nargs/envvar splitting, error-message augmentation, help default rendering and completion delegation to the inner type, without being composite.",
+      "difficulty": 3,
+      "id": 5
+    },
+    {
+      "title": "Option help sections via help_group",
+      "user_story": "Commands with 30 options are unreadable. I want options grouped under headings like 'Network options' and 'Output options' in --help, without subclassing Command.",
+      "behaviour": "`Option(help_group='Network')`. Rules: (1) Command.format_options writes options without a group under the default 'Options' heading first, then one section per distinct group, in order of first declaration. (2) Hidden options are excluded, and a group whose options are all hidden produces no section. (3) The automatic help option always stays in the default 'Options' section. (4) Column width alignment is computed per section, consistent with write_dl. (5) Group.format_options still appends Commands after all option sections. (6) Context setting `help_group_order=[...]` can override section order; unknown names in it are ignored. (7) to_info_dict includes `help_group`.",
+      "subsystem": "help text & formatting",
+      "kind": "new capability",
+      "modules": [
+        "src/click/core.py",
+        "src/click/formatting.py"
+      ],
+      "public_interface": "Option(help_group: str | None = None); Context(help_group_order: list[str] | None = None) inherited by child contexts",
+      "why_nontrivial": "It changes help layout across Command and Group, needs a Context setting inherited like show_default, and has edge cases around hidden options, the help option and ordering.",
+      "difficulty": 2,
+      "id": 6
+    },
+    {
+      "title": "Limit prompt retries with max_attempts",
+      "user_story": "In semi-automated environments an invalid answer loops forever. I want prompts to give up after N invalid answers and exit cleanly.",
+      "behaviour": "`click.prompt(..., max_attempts=None)`, `click.confirm(..., max_attempts=None)`, and `Option(prompt_max_attempts=None)`. Rules: (1) Each failed value conversion, invalid confirm input or confirmation mismatch counts as one attempt. Empty input that loops for lack of a default also counts. (2) After the Nth failure, the last error is printed as today, then Abort is raised, which standalone mode shows as 'Aborted!' with exit code 1. A custom message is printed first: \"Error: Too many invalid attempts (3).\" (3) max_attempts must be a positive int, otherwise ValueError. (4) None keeps the current infinite loop. (5) Hidden-input masking still applies to error messages. (6) Works with Option prompts, including boolean flags that use confirm.",
+      "subsystem": "terminal UI (prompts, confirm, progress bar, pager, styling)",
+      "kind": "opt-in change to existing behaviour",
+      "modules": [
+        "src/click/termui.py",
+        "src/click/core.py"
+      ],
+      "public_interface": "prompt(..., max_attempts: int | None = None); confirm(..., max_attempts: int | None = None); Option(prompt_max_attempts: int | None = None)",
+      "why_nontrivial": "Attempt counting spans nested loops (value, confirmation, empty input), and must be wired through Option.prompt_for_value for both prompt and confirm paths. Abort semantics need care.",
+      "difficulty": 2,
+      "id": 7
+    },
+    {
+      "title": "Step-based progress lines when output is not a TTY",
+      "user_story": "In CI logs the progress bar prints only its label, so long jobs look hung. I want an optional plain-text line every N items, without ANSI escapes or carriage returns.",
+      "behaviour": "`progressbar(..., non_tty_every=None)`. Rules: (1) When the file isn't a TTY and non_tty_every=N, a line `\"{label}  {pos}/{length} ({pct})\"` is echoed each time pos crosses a multiple of N. If the length is unknown, it's `\"{label}  {pos}\"`. (2) A final line is always emitted on finish/exit if the last one wasn't at the final position, including the update_min_steps remainder flush. (3) The label-only line is still printed once at start. (4) No BEFORE_BAR/AFTER_BAR sequences are ever written in non-TTY mode. (5) hidden=True suppresses everything. (6) Works with both iteration and manual update(n), where a single big update emits one line, not several. (7) N must be >= 1, otherwise ValueError. TTY behaviour is unchanged.",
+      "subsystem": "terminal UI (prompts, confirm, progress bar, pager, styling)",
+      "kind": "opt-in change to existing behaviour",
+      "modules": [
+        "src/click/_termui_impl.py",
+        "src/click/termui.py"
+      ],
+      "public_interface": "click.progressbar(..., non_tty_every: int | None = None)",
+      "why_nontrivial": "It must integrate with generator vs manual update paths, update_min_steps buffering, render_finish remainder logic and label-once behaviour, all deterministic without time.",
+      "difficulty": 2,
+      "id": 8
+    },
+    {
+      "title": "Simulate an interactive terminal in CliRunner",
+      "user_story": "I can't test my progress bar rendering, click.clear or pause because CliRunner streams are never TTYs. I want an opt-in way to make the isolated streams report isatty().",
+      "behaviour": "`CliRunner(tty=False)` and `invoke(..., tty=None)`, where the invoke value overrides the runner's. Rules: (1) With tty=True, isolated stdin/stdout/stderr return True from isatty(). (2) progressbar then renders bar lines with BEFORE_BAR/AFTER_BAR into result.output. (3) click.clear writes its escape sequence. click.pause prints its info and consumes one char via the patched _getchar. (4) The pager does not spawn a subprocess: get_pager_file falls back to the null pager writing to captured stdout. (5) Color stripping is still governed by the `color` argument, not tty. (6) Terminal width for autowidth progress bars uses formatting.FORCED_WIDTH (80). (7) The default False keeps today's behaviour exactly.",
+      "subsystem": "testing utilities (CliRunner)",
+      "kind": "new capability",
+      "modules": [
+        "src/click/testing.py",
+        "src/click/_termui_impl.py",
+        "src/click/termui.py"
+      ],
+      "public_interface": "CliRunner(tty: bool = False); CliRunner.invoke(..., tty: bool | None = None)",
+      "why_nontrivial": "It has to coordinate isatty checks spread across termui, the progress bar and pager selection, and keep subprocess pagers and raw_terminal out of tests while still exercising the TTY code paths.",
+      "difficulty": 4,
+      "id": 9
+    },
+    {
+      "title": "Unique-value Choice for repeated options and variadic arguments",
+      "user_story": "For `--format json --format csv` I want duplicates rejected and shell completion to stop suggesting formats already given.",
+      "behaviour": "`Choice(choices, unique=True)`. Rules: (1) When used on a multiple=True option or nargs=-1/nargs>1 argument, after conversion a repeated choice (compared by normalized value, honouring case_sensitive and token_normalize_func) raises BadParameter: \"'json' was given more than once.\" (2) Shell completion for that parameter excludes choices already present in ctx.params from earlier tokens, in both `--format x --format <TAB>` and positional variadic arguments. (3) With nargs=1 and no multiple, unique has no effect. (4) The default False keeps current behaviour. (5) Values from envvar and default_map are also checked. (6) to_info_dict includes `unique`.",
+      "subsystem": "shell completion",
+      "kind": "new interaction between existing components",
+      "modules": [
+        "src/click/types.py",
+        "src/click/core.py",
+        "src/click/shell_completion.py"
+      ],
+      "public_interface": "click.Choice(choices, case_sensitive=True, unique=False)",
+      "why_nontrivial": "Per-item conversion has no view of sibling values, so validation needs a hook at the Parameter level. Completion has to read partially parsed values in resilient mode, including for arguments.",
+      "difficulty": 3,
+      "id": 10
+    },
+    {
+      "title": "'Did you mean' suggestions for invalid Choice values",
+      "user_story": "When users type `--format jsno`, the error lists every choice. Like NoSuchCommand, it should suggest the closest one.",
+      "behaviour": "Choice.get_invalid_choice_message appends `(Did you mean 'json'?)` or `(Did you mean one of: 'json', 'jsonl'?)` using difflib close matches against normalized choices. Rules: (1) Matching uses the normalized input, so case-insensitive Choices match case-insensitively and token_normalize_func applies. (2) No suggestion is added when nothing is close. (3) Enum choices suggest by their normalized name. (4) Opt-out via `Choice(..., suggest=False)`; the default is True because only the message text changes. (5) Prompt re-asks show the suggestion too. (6) Reuse exceptions._format_possibilities for consistent wording and pluralisation. (7) The suggestion is not added when the input is hidden (hide_input prompt), to avoid leaking near-secrets.",
+      "subsystem": "errors & exit handling",
+      "kind": "new interaction between existing components",
+      "modules": [
+        "src/click/types.py",
+        "src/click/exceptions.py",
+        "src/click/termui.py"
+      ],
+      "public_interface": "click.Choice(..., suggest: bool = True)",
+      "why_nontrivial": "It reuses the error formatting helpers across modules, respects normalization and enums, and has to suppress suggestions in hidden-input prompts where the type has no direct knowledge of hide_input.",
+      "difficulty": 2,
+      "id": 11
+    },
+    {
+      "title": "Strict default_map validation",
+      "user_story": "Config files loaded into default_map silently ignore typos like `prot` instead of `port`. I want an opt-in mode that reports unknown keys.",
+      "behaviour": "`Context(strict_default_map=False)`, inherited by child contexts. Rules: (1) After parsing, each key in the context's default_map must match a parameter name of the command, or (for groups) a subcommand name whose value is a mapping. Otherwise a UsageError is raised: \"Unknown key 'prot' in default map for 'cli serve'. Did you mean 'port'?\" (2) Subcommand keys are only validated when that subcommand is invoked, so lazy groups don't load every command. (3) Keys whose value is the UNSET sentinel are ignored. (4) A subcommand key whose value isn't a mapping errors. (5) Skipped during resilient parsing and --help, which is eager and exits first. (6) Off by default.",
+      "subsystem": "context, defaults & environment variables",
+      "kind": "new rule or validation",
+      "modules": [
+        "src/click/core.py",
+        "src/click/exceptions.py"
+      ],
+      "public_interface": "Context(strict_default_map: bool = False); context_settings={'strict_default_map': True}",
+      "why_nontrivial": "Distinguishing param keys from nested subcommand maps across Group/CommandCollection, deferring to invocation time, and integrating suggestions and resilient parsing need careful placement in parse_args/invoke.",
+      "difficulty": 3,
+      "id": 12
+    },
+    {
+      "title": "config_option decorator that loads a file into default_map",
+      "user_story": "Every project re-implements `--config FILE` that reads JSON/TOML and fills default_map. A built-in decorator should do this with correct precedence.",
+      "behaviour": "`@click.config_option('--config', default=None, loader=None, envvar=None)`. Rules: (1) It's an eager option of type Path(dir_okay=False). When given (by command line, envvar or default path) it reads the file with `loader(path) -> Mapping`, which defaults to tomllib for .toml and json for .json. Other extensions without a loader give a BadParameter. (2) The resulting mapping is merged into ctx.default_map (existing entries passed programmatically take precedence), so nested sections feed subcommands via the existing info_name lookup. (3) Precedence stays COMMANDLINE > ENVIRONMENT > DEFAULT_MAP > DEFAULT, and get_parameter_source reports DEFAULT_MAP for config values. (4) A missing explicit file gives a BadParameter. A missing default path is silently ignored. (5) A parse error raises BadParameter with the file name and loader message. A non-mapping top level errors. (6) Skipped in resilient parsing? No: loaded, so completion can see defaults, but errors are swallowed. (7) expose_value=False by default.",
+      "subsystem": "decorators & declaration API",
+      "kind": "new interaction between existing components",
+      "modules": [
+        "src/click/decorators.py",
+        "src/click/core.py",
+        "src/click/__init__.py"
+      ],
+      "public_interface": "click.config_option(*param_decls, default=None, loader=None, **kwargs)",
+      "why_nontrivial": "Eager ordering relative to other params, merging into default_map before later params consume it, source tracking, envvar/default-path semantics and resilient-parsing behaviour all interact.",
+      "difficulty": 4,
+      "id": 13
+    }
+  ],
+  "built": [
+    "click-feat-simulate-an-interactive-termin-127d0c",
+    "click-feat-config-option-decorator-that-l-06c475",
+    "click-feat-unique-value-choice-for-repeat-35e907",
+    "click-feat-strict-default-map-validation-62c2fa",
+    "click-feat-declarative-conflicts-with-req-3b5c0d"
+  ]
+}

@@ -1,0 +1,40 @@
+schema_version = "1.4"
+source = "https://github.com/marshmallow-code/marshmallow/tree/a38b7f6842042e65fd1a485ed152ca99f87880c0"
+artifacts = ["/tmp/agent.patch"]
+
+[task]
+name = "taskfactory/marshmallow-feat-alternative-input-keys-for-fie-e926ba"
+description = "marshmallow: Alternative input keys for fields (load_aliases)"
+keywords = ["feature", "marshmallow", "python", "Deserialization (load/unknown/partial)"]
+
+[metadata]
+repo = "marshmallow"
+repo_url = "https://github.com/marshmallow-code/marshmallow.git"
+base_commit = "a38b7f6842042e65fd1a485ed152ca99f87880c0"
+base_ref = "4.4.0"
+license = "MIT"
+language = "python"
+test_runner = "pytest"
+task_type = "feature"
+subsystem = "Deserialization (load/unknown/partial)"
+interaction = "new capability"
+fail_to_pass_count = 17
+pass_to_pass_count = 1190
+generator = "aithon-task-factory"
+
+[agent]
+timeout_sec = 3600
+
+[verifier]
+timeout_sec = 900
+network_mode = "no-network"
+environment_mode = "separate"
+
+[[verifier.collect]]
+command = "cd /repo && git add -A && git diff --cached --binary HEAD -- src > /tmp/agent.patch"
+
+[environment]
+build_timeout_sec = 1200
+cpus = 2
+memory_mb = 4096
+workdir = "/repo"

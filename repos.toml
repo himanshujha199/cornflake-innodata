@@ -1,0 +1,54 @@
+# Source repository for the Coding Task Factory (AI-thon 2026, Track 1).
+# Track 1 allows exactly one of: pallets/click, colinhacks/zod, open-source-parsers/jsoncpp.
+# We use pallets/click at its latest release tag.
+#
+# Fields
+#   url          public git URL
+#   ref          tag/branch name (for humans)
+#   base_commit  full 40-char commit hash every task starts from (recorded in each task.toml)
+#   upstream     branch used by the novelty gate: generated features must not exist there
+#   install      run inside the image at build time
+#   test_paths   pytest targets
+#   pytest_args  extra pytest args
+
+[repos.click]
+url = "https://github.com/pallets/click.git"
+ref = "8.5.1"
+base_commit = "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
+upstream = "main"
+# Upstream commit the novelty check compares against (pinned so replays are exact; refresh to re-check).
+upstream_commit = "08b803cf32ceb2ae6a772c62d5da42757a897d44"
+domain = "toolkit for command-line interfaces"
+license = "BSD-3-Clause"
+install = "pip install -e ."
+test_paths = ["tests"]
+source_dirs = ["src"]
+pytest_args = ["-m", "not stress"]
+subsystems = [
+    "commands & group dispatch",
+    "parameter parsing (options/arguments)",
+    "parameter types & value conversion",
+    "help text & formatting",
+    "terminal UI (prompts, confirm, progress bar, pager, styling)",
+    "testing utilities (CliRunner)",
+    "shell completion",
+    "context, defaults & environment variables",
+    "errors & exit handling",
+    "decorators & declaration API",
+]
+
+# Reusability demonstration only (NOT part of the Track 1 submission): the same pipeline, configured for a
+# second Python repository with no code changes. No subsystem list is given, so the planner derives one.
+[repos.marshmallow]
+role = "reusability-demo"
+holdout = true
+url = "https://github.com/marshmallow-code/marshmallow.git"
+ref = "4.4.0"
+base_commit = "a38b7f6842042e65fd1a485ed152ca99f87880c0"
+upstream = "dev"
+upstream_commit = "215681db77147e43118ccd3b9269b7150ba545c9"
+domain = "object serialization / deserialization and validation library"
+license = "MIT"
+install = "pip install -e . simplejson==4.3.0"
+test_paths = ["tests"]
+source_dirs = ["src"]

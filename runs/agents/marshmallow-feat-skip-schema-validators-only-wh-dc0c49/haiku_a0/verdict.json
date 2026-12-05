@@ -1,0 +1,18 @@
+{
+  "reward": 1.0,
+  "f2p": {
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_collection_runs_when_unrelated_field_fails": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_data_key_mapping": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_field_validator_errors_count": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_list_and_set_accepted": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_many_pass_collection_skips_if_any_item_failed": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_many_per_item_skip_with_index_errors": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_many_without_index_errors_skips_globally": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_nested_errors_count": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_plain_string_raises_at_decoration": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_unknown_field_raises_value_error_on_load": "passed",
+    "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_validate_method_respects_collection": "passed"
+  },
+  "p2p_failed": {},
+  "pytest_tail": "........................................................................ [  5%]\n........................................................................ [ 11%]\n........................................................................ [ 17%]\n........................................................................ [ 23%]\n........................................................................ [ 29%]\n........................................................................ [ 35%]\n........................................................................ [ 41%]\n........................................................................ [ 47%]\n........................................................................ [ 53%]\n........................................................................ [ 59%]\n........................................................................ [ 65%]\n........................................................................ [ 71%]\n........................................................................ [ 77%]\n........................................................................ [ 83%]\n........................................................................ [ 89%]\n........................................................................ [ 95%]\n.........................................................                [100%]\n1209 passed in 1.26s\n"
+}

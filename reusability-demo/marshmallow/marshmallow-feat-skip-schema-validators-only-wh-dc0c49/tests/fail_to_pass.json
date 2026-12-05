@@ -1,0 +1,13 @@
+[
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_collection_runs_when_unrelated_field_fails",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_data_key_mapping",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_field_validator_errors_count",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_list_and_set_accepted",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_many_pass_collection_skips_if_any_item_failed",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_many_per_item_skip_with_index_errors",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_many_without_index_errors_skips_globally",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_nested_errors_count",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_plain_string_raises_at_decoration",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_unknown_field_raises_value_error_on_load",
+ "tests/test_tf_skip-schema-validators-only-when-specifi.py::test_validate_method_respects_collection"
+]
