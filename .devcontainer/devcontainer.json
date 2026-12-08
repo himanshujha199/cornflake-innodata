@@ -1,0 +1,13 @@
+{
+  "name": "Coding Task Factory",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": { "cpus": 4 },
+  "postCreateCommand": "pip install --user uv && uv sync",
+  "postAttachCommand": "ADDRESS=0.0.0.0 ./webui/start.sh",
+  "forwardPorts": [8501],
+  "portsAttributes": { "8501": { "label": "Web UI", "onAutoForward": "notify" } },
+  "containerEnv": { "TASKFACTORY_LLM_BACKEND": "replay", "TASKFACTORY_SOLVER": "off" }
+}
