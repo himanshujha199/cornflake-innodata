@@ -12,6 +12,7 @@ format, and is **proven valid** before it ships: by Harbor's official checks and
 | Base commit | `cf19179e8e2fd54c601378cec9e0d21bb12b6fb1`, recorded in every `task.toml` as `[metadata] base_commit` |
 | Submitted tasks | 5 feature tasks in [`tasks/click/`](tasks/click/), all passing 13 validation gates |
 | Evidence | [`evidence/REPORT.md`](evidence/REPORT.md) (with raw Harbor logs) |
+| Live demo | Web UI to browse the tasks and run live checks in replay mode: LIVE_DEMO_URL ([how it is deployed](docs/DEPLOY.md)) |
 | Design | [`docs/TECHNICAL.md`](docs/TECHNICAL.md) · fix log: [`docs/FIXES.md`](docs/FIXES.md) · setup help: [`docs/SETUP.md`](docs/SETUP.md) |
 
 ## Results at a glance
@@ -28,6 +29,10 @@ format, and is **proven valid** before it ships: by Harbor's official checks and
 - **Exact reproducibility**: a fresh clone regenerates all task packages byte-for-byte with **no API key**.
 - **Reusable**: the same pipeline produced valid tasks for a second repository by configuration only
   ([`reusability-demo/`](reusability-demo/)).
+
+## Web UI
+
+The same checks are available in a browser. Run `./webui/start.sh` and open http://127.0.0.1:8501. It shows the 13 checks for every task, lets you read each task package, and runs the real Harbor, grading and cheat checks live in replay mode, so no API key is needed. [`docs/DEPLOY.md`](docs/DEPLOY.md) explains how to make it public.
 
 ---
 
